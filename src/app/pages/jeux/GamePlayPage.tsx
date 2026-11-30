@@ -1,19 +1,57 @@
-// Écran du collaborateur pendant une partie de quiz live (téléphone ou
+// Écran du collaborateur pendant une partie de jeu en direct (téléphone ou
 // ordinateur) : il rejoint la partie à l'ouverture, répond aux questions en
-// direct et découvre son résultat et sa place à chaque correction.
+// direct (tuile, texte, curseur, épingle, ordre… selon le type), suit les
+// diapositives et découvre son résultat et sa place à chaque correction.
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { X, Check, Clock, Hourglass, Flame } from "lucide-react";
+import { X, Check, Clock, Hourglass, Flame, Heart } from "lucide-react";
 import { useAuth } from "@/app/state/auth-context";
-import { Stage, OptionTile, OptionGrid, CountdownRing, PlayerCount, Leaderboard, Podium, formatPoints, ordinal, OPTION_LETTERS } from "@/app/components/games/GameKit";
+import { Stage, OptionTile, CountdownRing, PlayerCount, Leaderboard, Podium, formatPoints, ordinal, OPTION_LETTERS } from "@/app/components/games/GameKit";
+import { SlideView, PinImage, OrderList, QuestionImage } from "@/app/components/games/GameVisuals";
+import { AnswerInput } from "@/app/components/games/GameAnswerInput";
 import { useGameLive, useCountdown } from "@/app/components/games/useGameLive";
 import { HUES } from "@/app/components/entreprise/EntrepriseKit";
 import { burst } from "@/app/lib/particles/burst";
 import {
-  joinGameSession, submitGameAnswer, listGameAnswers, rankPlayers, gameErrorMessage, type GameAnswer,
+  joinGameSession, submitGameAnswer, listGameAnswers, rankPlayers, gameErrorMessage, describeAnswer, typeLabel, isScored, isChoice, isPin, formatNumber,
+  type GameAnswer, type AnswerValue, type PublicQuestion, type GameReveal,
 } from "@/app/lib/entreprise/companyGames";
+
+// La bonne réponse, montrée à qui s'est trompé (ou n'a pas répondu).
+function CorrectAnswer({ q, reveal, mine }: { q: PublicQuestion | null; reveal: GameReveal; mine: AnswerValue | null }) {
+  const label = (text: string) => <p className="text-sm text-white/50">{text}</p>;
+  const yours = q && mine && <p className="mt-2 text-sm text-white/55">Ta réponse : {describeAnswer(q, mine)}</p>;
+  switch (reveal.type) {
+    case "type_answer":
+      return <div className="text-white/80">{label(reveal.accepted.length > 1 ? "Réponses acceptées :" : "La bonne réponse :")}<p className="font-bold text-lg">{reveal.accepted.join(" · ")}</p>{yours}</div>;
+    case "slider":
+      return (
+        <div className="text-white/80">
+          {label("La bonne réponse :")}
+          <p className="font-bold text-lg">
+            {reveal.value === null ? "—" : formatNumber(reveal.value)}{q?.slider?.unit ? ` ${q.slider.unit}` : ""}
+            {reveal.tolerance > 0 && <span className="text-white/55 font-semibold"> (± {formatNumber(reveal.tolerance)})</span>}
+          </p>
+          {yours}
+        </div>
+      );
+    case "pin_answer":
+      return q?.image ? (
+        <div className="w-full max-w-md space-y-2">
+          {label("La bonne zone :")}
+          <PinImage src={q.image} zone={reveal.zone} pins={mine?.x !== undefined && mine?.y !== undefined ? [{ x: mine.x, y: mine.y, tone: "me" }] : []} maxHeight="34vh" />
+        </div>
+      ) : null;
+    case "puzzle":
+      return <div className="w-full max-w-md space-y-2">{label("Le bon ordre :")}<OrderList items={reveal.order} /></div>;
+    default: {
+      const lines = reveal.correct.map((i) => `${OPTION_LETTERS[i]} · ${q?.options[i] ?? ""}`);
+      return <div className="text-white/75">{label(lines.length > 1 ? "Les bonnes réponses :" : "La bonne réponse :")}{lines.map((l) => <p key={l} className="font-bold text-lg">{l}</p>)}</div>;
+    }
+  }
+}
 
 export function GamePlayPage() {
   const navigate = useNavigate();
@@ -27,7 +65,7 @@ export function GamePlayPage() {
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
   const [myAnswers, setMyAnswers] = useState<GameAnswer[]>([]);
-  const [picked, setPicked] = useState<{ questionId: string; option: number } | null>(null);
+  const [picked, setPicked] = useState<{ questionId: string; answer: AnswerValue } | null>(null);
   const [sending, setSending] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
 
@@ -69,13 +107,13 @@ export function GamePlayPage() {
     }
   }, [status, revealAnswer?.id]);
 
-  const answer = async (option: number) => {
+  const answer = async (value: AnswerValue) => {
     if (!session || !q || sending || answeredNow || spectator) return;
-    setPicked({ questionId: q.id, option });
+    setPicked({ questionId: q.id, answer: value });
     setSending(true);
     navigator.vibrate?.(20);
     try {
-      await submitGameAnswer(session.id, q.id, option);
+      await submitGameAnswer(session.id, q.id, value);
     } catch (err) {
       const message = gameErrorMessage(err, "Réponse non enregistrée.");
       if (!/déjà répondu/i.test(message)) setPicked(null);
@@ -114,18 +152,31 @@ export function GamePlayPage() {
       <div className="flex-1 flex flex-col items-center justify-center gap-6 p-8 text-center">
         <p className="eyebrow text-white/60">{spectator ? "Aperçu" : "Tu es dans la partie !"}</p>
         {me && <span className="rounded-[4px] px-5 py-2.5 text-2xl font-extrabold text-black" style={{ background: `linear-gradient(135deg,${HUES.violet[0]},${HUES.teal[0]})` }}>{me.displayName}</span>}
-        <p className="text-white/70 max-w-sm">Regarde l'écran du formateur : la première question arrive. Réponds vite, les plus rapides marquent le plus de points.</p>
+        <p className="text-white/70 max-w-sm">Regarde l'écran du formateur : la partie va commencer. Aux questions notées, les plus rapides marquent le plus de points.</p>
         <PlayerCount n={players.length} />
+      </div>
+    );
+  } else if (status === "question" && q && q.type === "slide") {
+    view = (
+      <div className="flex-1 flex flex-col justify-center gap-4 p-4 sm:p-6">
+        <SlideView q={q} />
       </div>
     );
   } else if (status === "question" && q) {
     if (answeredNow) {
+      const mine = answeredNow.answer;
       view = (
         <div className="flex-1 flex flex-col items-center justify-center gap-6 p-8 text-center">
           <Hourglass className="w-12 h-12 text-white/70 animate-pulse" />
           <p className="text-2xl font-extrabold">Réponse envoyée !</p>
-          <div className="w-full max-w-sm"><OptionTile index={answeredNow.option} label={q.options[answeredNow.option] ?? ""} state="selected" /></div>
-          <p className="text-white/60">Résultat à la correction…</p>
+          <div className="w-full max-w-sm">
+            {isChoice(q.type) && mine.option !== undefined
+              ? <OptionTile index={mine.option} label={q.options[mine.option] ?? ""} state="selected" />
+              : isPin(q.type) && q.image && mine.x !== undefined && mine.y !== undefined
+              ? <PinImage src={q.image} pins={[{ x: mine.x, y: mine.y, tone: "me" }]} maxHeight="34vh" />
+              : <p className="rounded-[10px] border border-white/20 bg-white/[0.07] px-5 py-4 text-lg font-bold break-words">{describeAnswer(q, mine)}</p>}
+          </div>
+          <p className="text-white/60">{isScored(q.type) ? "Résultat à la correction…" : "Regarde l'écran : les réponses de la salle s'y affichent."}</p>
         </div>
       );
     } else if (msLeft === 0) {
@@ -141,24 +192,34 @@ export function GamePlayPage() {
         <div className="flex-1 flex flex-col gap-5 p-4 sm:p-6">
           <div className="flex items-start gap-4">
             <div className="flex-1 min-w-0">
-              <p className="eyebrow text-white/60">Question {(session.questionIndex ?? 0) + 1} / {session.questionCount}{q.doublePoints && " · ⚡ ×2"}</p>
+              <p className="eyebrow text-white/60">{typeLabel(q.type)} · {(session.questionIndex ?? 0) + 1} / {session.questionCount}{q.doublePoints && " · ⚡ ×2"}</p>
               <h1 className="mt-2 text-xl sm:text-2xl font-extrabold leading-snug">{q.question}</h1>
             </div>
             <CountdownRing msLeft={msLeft} totalMs={session.endsAt && session.startedAt ? new Date(session.endsAt).getTime() - new Date(session.startedAt).getTime() : q.timeLimit * 1000} size={64} />
           </div>
+          {q.image && !isPin(q.type) && <QuestionImage src={q.image} />}
           <div className="mt-auto pb-2">
-            <OptionGrid count={q.options.length}>
-              {q.options.map((label, i) => (
-                <OptionTile key={i} index={i} label={label} onClick={spectator ? undefined : () => void answer(i)} disabled={sending} />
-              ))}
-            </OptionGrid>
+            <AnswerInput key={q.id} q={q} onSubmit={(value) => void answer(value)} disabled={sending} spectator={spectator} />
             {spectator && <p className="mt-4 text-center text-sm text-white/50">Aperçu : seuls les collaborateurs peuvent répondre.</p>}
           </div>
         </div>
       );
     }
+  } else if (status === "reveal" && reveal && !isScored(reveal.type)) {
+    // Question d'avis : pas de bonne réponse, on remercie et on renvoie à l'écran.
+    view = (
+      <div className="flex-1 flex flex-col items-center justify-center gap-5 p-8 text-center">
+        <div className="w-24 h-24 rounded-full flex items-center justify-center"
+          style={{ background: revealAnswer ? `linear-gradient(135deg,${HUES.violet[0]},${HUES.teal[0]})` : "rgba(255,255,255,0.12)" }}>
+          {revealAnswer ? <Heart className="w-11 h-11 text-black" strokeWidth={2.5} /> : <Clock className="w-10 h-10 text-white/70" />}
+        </div>
+        <p className="text-3xl font-extrabold">{spectator ? "Réponses closes" : revealAnswer ? "Merci pour ta réponse !" : "Pas de réponse"}</p>
+        {revealAnswer && q && <p className="max-w-md text-lg text-white/80 break-words">{describeAnswer(q, revealAnswer.value)}</p>}
+        <p className="text-white/55">Regarde l'écran pour découvrir les réponses de la salle.</p>
+        {reveal.explanation && <p className="max-w-md rounded-[10px] border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white/85">💡 {reveal.explanation}</p>}
+      </div>
+    );
   } else if (status === "reveal" && reveal) {
-    const correctLabels = reveal.correct.map((i) => `${OPTION_LETTERS[i]} · ${q?.options[i] ?? ""}`);
     const good = revealAnswer?.isCorrect;
     view = (
       <div className="flex-1 flex flex-col items-center justify-center gap-5 p-8 text-center">
@@ -169,7 +230,7 @@ export function GamePlayPage() {
         <p className="text-3xl font-extrabold">{spectator ? "Correction" : good ? "Bonne réponse !" : revealAnswer ? "Raté !" : "Pas de réponse"}</p>
         {good && <p className="text-4xl font-black tabular-nums">+{formatPoints(revealAnswer?.points ?? 0)}</p>}
         {good && me && me.streak >= 2 && <p className="inline-flex items-center gap-1.5 font-bold" style={{ color: HUES.amber[0] }}><Flame className="w-5 h-5" />Série de {me.streak} bonnes réponses</p>}
-        {!good && <div className="text-white/75"><p className="text-sm text-white/50">{correctLabels.length > 1 ? "Les bonnes réponses :" : "La bonne réponse :"}</p>{correctLabels.map((l) => <p key={l} className="font-bold text-lg">{l}</p>)}</div>}
+        {!good && <CorrectAnswer q={q} reveal={reveal} mine={revealAnswer?.value ?? null} />}
         {reveal.explanation && <p className="max-w-md rounded-[10px] border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white/85">💡 {reveal.explanation}</p>}
         {me && myRank && <p className="text-white/60">{formatPoints(me.score)} pts · {ordinal(myRank)} sur {ranked.length}</p>}
       </div>

@@ -1,5 +1,5 @@
-// Pupitre du formateur pendant une partie de quiz live : il lance les
-// questions, corrige, affiche le classement, et adapte le jeu en direct
+// Pupitre du formateur pendant une partie de jeu en direct : il lance les
+// questions (et diapositives), corrige, affiche le classement, et adapte le jeu en direct
 // (ajouter, modifier, réordonner ou sauter une question à venir, donner du
 // temps, retirer un participant). L'écran projeté (GameScreenPage) s'ouvre
 // dans un nouvel onglet et suit la partie tout seul.
@@ -16,13 +16,15 @@ import { Dialog, DialogContent } from "@/app/components/ui/dialog";
 import {
   BackButton, HueButton, GhostButton, IconAction, Pill, Panel, KitHeading, Loading, EmptyState, DialogHero, HueCheckbox, ErrorText, StatTile,
 } from "@/app/components/entreprise/EntrepriseKit";
-import { StagePanel, OptionTile, OptionGrid, CountdownRing, PlayerCloud, Leaderboard, Podium, PlayerCount, formatPoints } from "@/app/components/games/GameKit";
+import { StagePanel, CountdownRing, PlayerCloud, Leaderboard, Podium, PlayerCount, formatPoints } from "@/app/components/games/GameKit";
 import { GameQuestionFields } from "@/app/components/games/GameQuestionFields";
+import { GameTypePicker, typeIcon } from "@/app/components/games/GameTypePicker";
+import { QuestionBody, questionHeadline } from "@/app/components/games/GameQuestionStage";
 import { useGameLive, useCountdown } from "@/app/components/games/useGameLive";
 import {
   getCompanyGame, updateCompanyGame, startGameQuestion, revealGameQuestion, extendGameQuestion, setGameSessionStatus, launchGameSession,
-  removeGamePlayer, rankPlayers, newGameQuestion, questionProblem, gameErrorMessage,
-  type CompanyGame, type GameQuestion, type CompanyGameStatus,
+  removeGamePlayer, rankPlayers, newGameQuestion, questionProblem, cleanQuestion, typeLabel, isScored, gameErrorMessage,
+  type CompanyGame, type GameQuestion, type CompanyGameStatus, type GameTypeEntry,
 } from "@/app/lib/entreprise/companyGames";
 
 const STATUS_LABEL: Record<CompanyGameStatus, string> = {
@@ -42,6 +44,7 @@ export function GameHostPage() {
   const [busy, setBusy] = useState(false);
   const [autoReveal, setAutoReveal] = useState(true);
   const [editor, setEditor] = useState<{ q: GameQuestion; insertAt: number | null } | null>(null);
+  const [picking, setPicking] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
 
   const gameId = session?.gameId ?? null;
@@ -61,7 +64,7 @@ export function GameHostPage() {
   const revealedFor = useRef<string | null>(null);
   const timeUp = status === "question" && msLeft === 0;
   useEffect(() => {
-    if (!session || status !== "question" || !autoReveal || !session.questionId) return;
+    if (!session || status !== "question" || !autoReveal || !session.questionId || session.question?.type === "slide") return;
     if (revealedFor.current === session.questionId) return;
     if (!everyoneAnswered && !timeUp) return;
     const questionId = session.questionId;
@@ -130,14 +133,17 @@ export function GameHostPage() {
     if (!confirm("Supprimer cette question du jeu ?")) return;
     void saveQuestions(questions.filter((x) => x.id !== q.id));
   };
-  const openNew = () => {
+  // Nouvelle question : choix du type, puis éditeur. Elle est ajoutée juste
+  // après la question en cours : elle devient la suivante.
+  const openNew = () => setPicking(true);
+  const pickType = (entry: GameTypeEntry) => {
+    setPicking(false);
     setEditorError(null);
-    // Ajoutée juste après la question en cours : elle devient la suivante.
-    setEditor({ q: newGameQuestion(), insertAt: currentPos >= 0 ? currentPos + 1 : questions.length });
+    setEditor({ q: newGameQuestion(entry.type, entry.layout), insertAt: currentPos >= 0 ? currentPos + 1 : questions.length });
   };
   const saveEditor = async () => {
     if (!editor) return;
-    const q = { ...editor.q, options: editor.q.options.filter((o) => o.label.trim()) };
+    const q = cleanQuestion(editor.q);
     const problem = questionProblem(q);
     if (problem) { setEditorError(`Question incomplète : ${problem}.`); return; }
     const next = editor.insertAt === null
@@ -155,10 +161,10 @@ export function GameHostPage() {
   // ── Panneau central ──────────────────────────────────────────────────────
   const q = session.question;
   const reveal = session.reveal;
-  const liveCounts = q ? q.options.map((_, i) => currentAnswers.filter((a) => a.optionIndex === i).length) : [];
-  const correctShare = reveal && currentAnswers.length
-    ? Math.round((currentAnswers.filter((a) => a.isCorrect).length / currentAnswers.length) * 100) : 0;
   const avgMs = currentAnswers.length ? currentAnswers.reduce((s, a) => s + a.responseMs, 0) / currentAnswers.length : 0;
+  const nextOrEnd = nextQuestion
+    ? <HueButton Icon={SkipForward} onClick={() => void start(nextQuestion)} disabled={busy}>{nextQuestion.type === "slide" ? "Diapositive suivante" : "Question suivante"}</HueButton>
+    : <HueButton Icon={Flag} onClick={endGame} disabled={busy}>Podium final</HueButton>;
 
   let stage: ReactNode;
   let actions: ReactNode;
@@ -173,44 +179,43 @@ export function GameHostPage() {
       </div>
     );
     actions = nextQuestion
-      ? <HueButton Icon={Play} onClick={() => void start(nextQuestion)} disabled={busy}>Lancer la première question</HueButton>
-      : <p className="text-sm" style={{ color: th.fg3 }}>Ajoutez une question complète pour commencer.</p>;
+      ? <HueButton Icon={Play} onClick={() => void start(nextQuestion)} disabled={busy}>Commencer la partie</HueButton>
+      : <p className="text-sm" style={{ color: th.fg3 }}>Ajoutez une question ou une diapositive complète pour commencer.</p>;
   } else if ((status === "question" || status === "reveal") && q) {
     const isReveal = status === "reveal" && reveal?.questionId === q.id;
+    const slide = q.type === "slide";
+    const scored = isScored(q.type);
+    const headline = questionHeadline(q, currentAnswers);
     stage = (
       <div className="p-5 sm:p-8 space-y-6">
         <div className="flex items-start gap-5">
           <div className="flex-1 min-w-0">
-            <p className="eyebrow text-white/60">Question {(session.questionIndex ?? 0) + 1} / {questions.length || session.questionCount}{q.doublePoints && " · points doubles"}</p>
-            <h2 className="mt-3 text-2xl sm:text-3xl font-extrabold leading-tight tracking-[-0.02em]">{q.question}</h2>
+            <p className="eyebrow text-white/60">
+              {typeLabel(q.type, q.slide?.layout)} · {(session.questionIndex ?? 0) + 1} / {questions.length || session.questionCount}{q.doublePoints && " · points doubles"}
+            </p>
+            {!slide && <h2 className="mt-3 text-2xl sm:text-3xl font-extrabold leading-tight tracking-[-0.02em]">{q.question}</h2>}
           </div>
-          {isReveal
-            ? <span className="shrink-0 text-right"><span className="block text-4xl font-black tabular-nums">{correctShare}%</span><span className="text-xs text-white/60">de bonnes réponses</span></span>
-            : <CountdownRing msLeft={msLeft} totalMs={(session.endsAt && session.startedAt) ? new Date(session.endsAt).getTime() - new Date(session.startedAt).getTime() : q.timeLimit * 1000} />}
+          {!slide && (isReveal
+            ? <span className="shrink-0 text-right"><span className="block text-4xl font-black tabular-nums">{headline.value}</span><span className="text-xs text-white/60">{headline.label}</span></span>
+            : <CountdownRing msLeft={msLeft} totalMs={(session.endsAt && session.startedAt) ? new Date(session.endsAt).getTime() - new Date(session.startedAt).getTime() : q.timeLimit * 1000} />)}
         </div>
-        <OptionGrid count={q.options.length}>
-          {q.options.map((label, i) => (
-            <OptionTile key={i} index={i} label={label}
-              state={isReveal ? (reveal.correct.includes(i) ? "correct" : "dim") : "idle"}
-              count={isReveal ? reveal.counts[i] ?? 0 : liveCounts[i]} total={currentAnswers.length} />
-          ))}
-        </OptionGrid>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-white/70">
-          <span className="font-bold text-white tabular-nums">{currentAnswers.length} / {players.length} réponse{currentAnswers.length > 1 ? "s" : ""}</span>
-          {avgMs > 0 && <span>Temps moyen : {(avgMs / 1000).toFixed(1)} s</span>}
-          {isReveal && reveal.explanation && <span className="basis-full text-white/80">💡 {reveal.explanation}</span>}
-        </div>
+        <QuestionBody q={q} reveal={isReveal ? reveal : null} answers={currentAnswers} live />
+        {!slide && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-white/70">
+            <span className="font-bold text-white tabular-nums">{currentAnswers.length} / {players.length} réponse{currentAnswers.length > 1 ? "s" : ""}</span>
+            {scored && avgMs > 0 && <span>Temps moyen : {(avgMs / 1000).toFixed(1)} s</span>}
+            {isReveal && reveal.explanation && <span className="basis-full text-white/80">💡 {reveal.explanation}</span>}
+          </div>
+        )}
       </div>
     );
-    actions = isReveal ? <>
-      <GhostButton Icon={Trophy} onClick={() => void run(() => setGameSessionStatus(session.id, "leaderboard"))} disabled={busy}>Afficher le classement</GhostButton>
-      {nextQuestion
-        ? <HueButton Icon={SkipForward} onClick={() => void start(nextQuestion)} disabled={busy}>Question suivante</HueButton>
-        : <HueButton Icon={Flag} onClick={endGame} disabled={busy}>Podium final</HueButton>}
+    actions = slide ? nextOrEnd : isReveal ? <>
+      {scored && <GhostButton Icon={Trophy} onClick={() => void run(() => setGameSessionStatus(session.id, "leaderboard"))} disabled={busy}>Afficher le classement</GhostButton>}
+      {nextOrEnd}
     </> : <>
-      <HueCheckbox checked={autoReveal} onChange={setAutoReveal}>Corriger automatiquement</HueCheckbox>
+      <HueCheckbox checked={autoReveal} onChange={setAutoReveal}>{scored ? "Corriger automatiquement" : "Clore automatiquement"}</HueCheckbox>
       <GhostButton Icon={Clock} onClick={() => void run(() => extendGameQuestion(session.id, 10))} disabled={busy}>+10 s</GhostButton>
-      <HueButton Icon={Eye} onClick={() => void run(() => revealGameQuestion(session.id))} disabled={busy}>Corriger maintenant</HueButton>
+      <HueButton Icon={Eye} onClick={() => void run(() => revealGameQuestion(session.id))} disabled={busy}>{scored ? "Corriger maintenant" : "Clore les réponses"}</HueButton>
     </>;
   } else if (status === "leaderboard") {
     stage = (
@@ -219,9 +224,7 @@ export function GameHostPage() {
         <Leaderboard ranked={ranked} limit={8} />
       </div>
     );
-    actions = nextQuestion
-      ? <HueButton Icon={SkipForward} onClick={() => void start(nextQuestion)} disabled={busy}>Question suivante</HueButton>
-      : <HueButton Icon={Flag} onClick={endGame} disabled={busy}>Podium final</HueButton>;
+    actions = nextOrEnd;
   } else {
     stage = (
       <div className="p-5 sm:p-10 space-y-10">
@@ -240,6 +243,8 @@ export function GameHostPage() {
   }
 
   const live = status !== "ended";
+  // Les questions d'avis n'ont pas de bonne réponse : hors du taux de réussite.
+  const scoredAnswers = answers.filter((a) => a.isCorrect !== null);
 
   return (
     <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5">
@@ -265,7 +270,7 @@ export function GameHostPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               <StatTile label="Participants" value={players.length} />
               <StatTile label="Questions jouées" value={played.size} />
-              <StatTile label="Bonnes réponses" value={answers.length ? `${Math.round((answers.filter((a) => a.isCorrect).length / answers.length) * 100)} %` : "—"} />
+              <StatTile label="Bonnes réponses" value={scoredAnswers.length ? `${Math.round((scoredAnswers.filter((a) => a.isCorrect).length / scoredAnswers.length) * 100)} %` : "—"} />
             </div>
           )}
         </div>
@@ -281,6 +286,7 @@ export function GameHostPage() {
                   const isNext = nextQuestion?.id === question.id && live;
                   const problem = questionProblem(question);
                   const locked = done || isCurrent;
+                  const TypeIcon = typeIcon(question.type, question.slide.layout);
                   return (
                     <li key={question.id} className="rounded-[6px] p-2.5 flex items-start gap-2.5"
                       style={{ border: `1px solid ${isCurrent || isNext ? th.ink : th.sep}`, opacity: done ? 0.55 : 1 }}>
@@ -289,19 +295,22 @@ export function GameHostPage() {
                         {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold leading-snug line-clamp-2" style={{ color: th.fg }}>{question.question || <i style={{ color: th.fg3 }}>Sans intitulé</i>}</p>
+                        <p className="text-sm font-semibold leading-snug line-clamp-2" style={{ color: th.fg }}>{question.question || question.slide.body || <i style={{ color: th.fg3 }}>Sans intitulé</i>}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {isCurrent && <Pill tone="solid">En cours</Pill>}
                           {isNext && !isCurrent && <Pill>Suivante</Pill>}
                           {problem && <Pill tone="warn">{problem}</Pill>}
-                          <span className="text-[11px]" style={{ color: th.fg3 }}>{question.timeLimit} s{question.doublePoints && " · ×2"}</span>
-                          {question.doublePoints && <Zap className="w-3 h-3" style={{ color: th.fg3 }} />}
+                          <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: th.fg3 }}>
+                            <TypeIcon className="w-3 h-3" />{typeLabel(question.type, question.slide.layout)}
+                            {question.type !== "slide" && ` · ${question.timeLimit} s`}
+                          </span>
+                          {question.doublePoints && isScored(question.type) && <span className="inline-flex items-center text-[11px]" style={{ color: th.fg3 }}><Zap className="w-3 h-3" />×2</span>}
                         </div>
                       </div>
                       {live && !locked && game && (
                         <div className="flex flex-col gap-1 shrink-0">
                           <div className="flex gap-1">
-                            {!problem && status !== "question" && (
+                            {!problem && (status !== "question" || session.question?.type === "slide") && (
                               <IconAction Icon={Play} onClick={() => void start(question)} title="Jouer cette question maintenant" disabled={busy} />
                             )}
                             <IconAction Icon={Pencil} onClick={() => { setEditorError(null); setEditor({ q: question, insertAt: null }); }} title="Modifier" />
@@ -350,9 +359,10 @@ export function GameHostPage() {
 
       <Dialog open={!!editor} onOpenChange={(v) => { if (!v) setEditor(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[88vh] overflow-y-auto">
-          <DialogHero Icon={editor?.insertAt === null ? Pencil : Plus} title={editor?.insertAt === null ? "Modifier la question" : "Nouvelle question"}
+          <DialogHero Icon={editor ? typeIcon(editor.q.type, editor.q.slide.layout) : Plus}
+            title={`${editor?.insertAt === null ? "Modifier" : "Nouvelle question"} · ${editor ? typeLabel(editor.q.type, editor.q.slide.layout) : ""}`}
             desc={editor?.insertAt === null ? "La modification est enregistrée dans le jeu." : "Elle est ajoutée au jeu et sera proposée comme prochaine question."} />
-          {editor && <GameQuestionFields q={editor.q} autoFocus onChange={(patch) => setEditor((e) => (e ? { ...e, q: { ...e.q, ...patch } } : e))} />}
+          {editor && companyId && <GameQuestionFields q={editor.q} companyId={companyId} autoFocus onChange={(patch) => setEditor((e) => (e ? { ...e, q: { ...e.q, ...patch } } : e))} />}
           {editorError && <ErrorText>{editorError}</ErrorText>}
           <div className="flex justify-end gap-2 pt-2">
             <GhostButton onClick={() => setEditor(null)}>Annuler</GhostButton>
@@ -360,6 +370,9 @@ export function GameHostPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <GameTypePicker open={picking} onOpenChange={setPicking} onPick={pickType}
+        desc="Elle sera proposée juste après la question en cours. Survolez une tuile pour revoir à quoi sert chaque type." />
     </div>
   );
 }

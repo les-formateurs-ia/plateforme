@@ -2203,8 +2203,11 @@ export interface Database {
           session_id: string;
           player_id: string;
           question_id: string;
-          option_index: number;
-          is_correct: boolean;
+          // Types à choix seulement ; la saisie de tous les types est dans value.
+          option_index: number | null;
+          value: Json | null;
+          // null : question sans bonne réponse (sondage, nuage de mots…).
+          is_correct: boolean | null;
           points: number;
           response_ms: number;
           created_at: string;
@@ -2221,7 +2224,7 @@ export interface Database {
       start_company_game_question: { Args: { p_session_id: string; p_question_id: string }; Returns: undefined };
       extend_company_game_question: { Args: { p_session_id: string; p_seconds: number }; Returns: undefined };
       reveal_company_game_question: { Args: { p_session_id: string }; Returns: undefined };
-      submit_company_game_answer: { Args: { p_session_id: string; p_question_id: string; p_option_index: number }; Returns: undefined };
+      submit_company_game_answer: { Args: { p_session_id: string; p_question_id: string; p_answer: Json }; Returns: undefined };
       touch_learner_connection: {
         Args: Record<string, never>;
         Returns: string | null;

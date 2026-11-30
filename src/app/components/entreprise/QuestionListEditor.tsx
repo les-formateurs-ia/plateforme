@@ -53,14 +53,14 @@ export function useQuestionList<T extends object>() {
 }
 
 // En-tête d'une carte question : numéro + monter / descendre / supprimer.
-export function QuestionCardHeader({ index, count, onMove, onRemove }: {
-  index: number; count: number; onMove: (delta: -1 | 1) => void; onRemove: () => void;
+export function QuestionCardHeader({ index, count, onMove, onRemove, label = "Question" }: {
+  index: number; count: number; onMove: (delta: -1 | 1) => void; onRemove: () => void; label?: ReactNode;
 }) {
   const th = useTh();
   return (
     <div className="flex items-center justify-between mb-3">
       <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest" style={{ color: th.fg2 }}>
-        <NumberBadge n={index + 1} />Question
+        <NumberBadge n={index + 1} />{label}
       </span>
       <div className="flex items-center gap-1.5">
         <IconAction Icon={ArrowUp} onClick={() => onMove(-1)} disabled={index === 0} title="Monter la question" />
