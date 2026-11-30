@@ -264,7 +264,7 @@ export function OrderList({ items, numbered = true, good, big }: { items: string
   return (
     <ol className={cx("space-y-2 max-w-3xl mx-auto w-full", big && "space-y-3")}>
       {items.map((item, i) => (
-        <li key={item} className={cx("flex items-center gap-3 rounded-[8px] text-black font-extrabold", big ? "px-5 py-4 text-2xl" : "px-3.5 py-2.5 text-base")}
+        <li key={item} className={cx("flex items-center gap-3 rounded-[8px] text-black font-extrabold", big ? "px-6 py-6 text-3xl" : "px-4 py-4 text-lg")}
           style={{ background: optionGradient(i), outline: good ? "3px solid #fff" : undefined }}>
           <span className={cx("shrink-0 flex items-center justify-center rounded-[4px] bg-black text-white font-black", big ? "w-11 h-11 text-xl" : "w-8 h-8 text-sm")}>
             {numbered ? i + 1 : OPTION_LETTERS[i]}

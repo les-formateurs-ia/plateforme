@@ -50,7 +50,7 @@ export function StagePanel({ children, className }: { children: ReactNode; class
 function Letter({ index, big }: { index: number; big?: boolean }) {
   return (
     <span className={cx("shrink-0 flex items-center justify-center rounded-[4px] bg-black text-white font-black",
-      big ? "w-14 h-14 text-3xl" : "w-9 h-9 text-base")}>
+      big ? "w-14 h-14 text-3xl" : "w-10 h-10 text-lg")}>
       {OPTION_LETTERS[index]}
     </span>
   );
@@ -72,7 +72,7 @@ export function OptionTile({ index, label, state = "idle", count, total, onClick
     <Tag type={onClick ? "button" : undefined} onClick={onClick} disabled={onClick ? disabled : undefined}
       className={cx(
         "relative w-full overflow-hidden rounded-[10px] text-left text-black transition-[opacity,transform,box-shadow] duration-300",
-        big ? "min-h-[clamp(130px,19vh,220px)] px-7 py-6 gap-5" : "min-h-[96px] p-4 gap-3",
+        big ? "min-h-[clamp(170px,25vh,300px)] px-7 py-6 gap-5" : "min-h-[clamp(112px,17vh,190px)] p-4 sm:p-5 gap-3",
         "flex items-center",
         onClick && !disabled && "active:scale-[0.98] hover-fine:scale-[1.01] cursor-pointer",
         faded && "opacity-30",
@@ -81,7 +81,7 @@ export function OptionTile({ index, label, state = "idle", count, total, onClick
       )}
       style={{ background: optionGradient(index) }}>
       <Letter index={index} big={big} />
-      <span className={cx("flex-1 font-extrabold leading-tight tracking-[-0.01em] break-words", big ? "text-3xl xl:text-4xl" : "text-base sm:text-lg")}>{label}</span>
+      <span className={cx("flex-1 font-extrabold leading-tight tracking-[-0.01em] break-words", big ? "text-3xl xl:text-4xl" : "text-base sm:text-xl")}>{label}</span>
       {state === "correct" && <Check className={cx("shrink-0", big ? "w-10 h-10" : "w-7 h-7")} strokeWidth={3} />}
       {state === "wrong" && <X className={cx("shrink-0", big ? "w-9 h-9" : "w-6 h-6")} strokeWidth={3} />}
       {count !== undefined && (
@@ -96,7 +96,7 @@ export function OptionTile({ index, label, state = "idle", count, total, onClick
 
 export function OptionGrid({ count, children, big }: { count: number; children: ReactNode; big?: boolean }) {
   return (
-    <div className={cx("grid sm:grid-cols-2", big ? "gap-5" : "gap-3", count > 4 && big && "xl:grid-cols-3")}>
+    <div className={cx("grid grid-cols-2", big ? "gap-5" : "gap-3", count > 4 && big && "xl:grid-cols-3")}>
       {children}
     </div>
   );

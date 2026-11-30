@@ -100,13 +100,13 @@ function OrderAnswer({ items, onSubmit, disabled }: { items: string[]; onSubmit:
   });
   return (
     <div className="space-y-4">
-      <Reorder.Group axis="y" values={order} onReorder={setOrder} className="space-y-2">
+      <Reorder.Group axis="y" values={order} onReorder={setOrder} className="space-y-2.5">
         {order.map((item, i) => (
           <Reorder.Item key={item} value={item} drag={!reduce && !disabled ? "y" : false}
-            className="flex items-center gap-2 rounded-[8px] p-2 pl-1 text-black font-extrabold touch-none cursor-grab active:cursor-grabbing"
+            className="flex items-center gap-2.5 min-h-[72px] rounded-[10px] p-3 pl-1.5 text-lg text-black font-extrabold touch-none cursor-grab active:cursor-grabbing"
             style={{ background: optionGradient(items.indexOf(item)) }}>
             <GripVertical className="w-5 h-5 shrink-0 text-black/50" />
-            <span className="w-7 h-7 shrink-0 rounded-[4px] bg-black text-white text-sm font-black flex items-center justify-center">{i + 1}</span>
+            <span className="w-9 h-9 shrink-0 rounded-[4px] bg-black text-white text-base font-black flex items-center justify-center">{i + 1}</span>
             <span className="flex-1 min-w-0 break-words">{item}</span>
             <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Monter"
               className="w-9 h-9 shrink-0 rounded-[4px] bg-black/10 flex items-center justify-center disabled:opacity-25"><ArrowUp className="w-4 h-4" /></button>
