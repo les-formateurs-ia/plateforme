@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { ArrowRight, ClipboardList, FileText, Code2, Star, Upload, Eye, Award, type LucideIcon } from "lucide-react";
+import { ArrowRight, ClipboardList, FileText, Code2, Star, Upload, Eye, Award, Gamepad2, type LucideIcon } from "lucide-react";
 import { useTh } from "@/app/theme/theme";
 import { useAuth } from "@/app/state/auth-context";
 import { SectionRow, SectionHeader, useSectionParam, sectionMorphName, type Hue, type TileBadge } from "@/app/components/entreprise/SectionTiles";
@@ -19,6 +19,7 @@ import { FeaturedQuizzes, DocumentShelf, ExerciseTiles, CategoryUploads } from "
 import { AttendanceCard } from "@/app/components/entreprise/AttendanceCard";
 import { MyTrainingDocuments } from "@/app/components/entreprise/MyTrainingDocuments";
 import { listMyCompanyUploads, uploadCompanyStudentFile, type CompanyStudentUploadRow } from "@/app/lib/entreprise/companyStudentUploads";
+import { StudentGames, LiveGameBanner, useCompanyGameSessions, gamePlayPath } from "@/app/components/entreprise/StudentGames";
 
 interface CompanyStudentHomeProps {
   companyId: string;
@@ -30,13 +31,14 @@ interface CompanyStudentHomeProps {
   preview?: boolean;
 }
 
-const SECTION_IDS = ["positioning", "files", "html", "validation", "satisfaction", "uploads"] as const;
+const SECTION_IDS = ["positioning", "files", "html", "games", "validation", "satisfaction", "uploads"] as const;
 type SectionId = typeof SECTION_IDS[number];
 
 const SECTION_META: Record<SectionId, { label: string; desc: string; Icon: LucideIcon; hue: Hue }> = {
   positioning: { label: "Positionnement", desc: "Fais le point sur ton niveau avant de commencer.", Icon: ClipboardList, hue: "blue" },
   files: { label: "Supports de cours", desc: "Les supports et documents de ta formation.", Icon: FileText, hue: "teal" },
   html: { label: "Exercices", desc: "Mets en pratique ce que tu apprends.", Icon: Code2, hue: "pink" },
+  games: { label: "Jeux", desc: "Les quiz en direct lancés par ton formateur.", Icon: Gamepad2, hue: "blue" },
   validation: { label: "Quiz de validation", desc: "Valide tes acquis en fin de formation.", Icon: Award, hue: "amber" },
   satisfaction: { label: "Questionnaires", desc: "Donne ton avis sur la formation.", Icon: Star, hue: "peach" },
   uploads: { label: "Espace de dépôt", desc: "Envoie tes productions à ton formateur.", Icon: Upload, hue: "violet" },
@@ -68,6 +70,7 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
   const [myUploads, setMyUploads] = useState<CompanyStudentUploadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const { live: liveGames } = useCompanyGameSessions(companyId);
 
   const load = async () => {
     setLoading(true);
@@ -134,13 +137,14 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
     positioning: todoBadge(positioning),
     files: files.length ? { label: plural(files.length, "document") } : { label: "Bientôt disponible", tone: "muted" },
     html: exercises.length ? { label: plural(exercises.length, "exercice") } : { label: "Bientôt disponible", tone: "muted" },
+    games: liveGames.length ? { label: "En direct", tone: "todo" } : { label: "Pendant la session", tone: "muted" },
     validation: todoBadge(validation),
     satisfaction: todoBadge(satisfaction),
     uploads: myUploads.length ? { label: plural(myUploads.length, "envoyé") } : { label: "Envoyer un fichier" },
   };
   // Une rubrique sans contenu ne mène nulle part : sa tuile est grisée.
   const isEmpty: Record<SectionId, boolean> = {
-    positioning: !positioning.length, files: !files.length, html: !exercises.length,
+    positioning: !positioning.length, files: !files.length, html: !exercises.length, games: false,
     validation: !validation.length, satisfaction: !satisfaction.length, uploads: false,
   };
 
@@ -177,6 +181,7 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
               )}
               {section === "files" && <DocumentShelf files={files} onOpen={(f) => void handleDownload(f)} />}
               {section === "html" && <ExerciseTiles exercises={exercises} Icon={meta.Icon} onOpen={(id) => navigate(`/entreprise/html/${id}`)} />}
+              {section === "games" && <StudentGames companyId={companyId} profileId={studentId} preview={preview} />}
               {section === "uploads" && (preview ? (
                 <EmptyState Icon={meta.Icon} title="Réservé aux collaborateurs"
                   hint={`Un élève peut envoyer un fichier ici, avec une catégorie parmi : ${categories.length ? categories.map((c) => c.name).join(", ") : "aucune pour l'instant"}.`} />
@@ -203,6 +208,7 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
     positioning: { eyebrow: "Pour commencer", title: "Fais le point sur ton niveau", cta: "Passer le test de positionnement" },
     files: { eyebrow: "Pendant la formation", title: "Tes supports de cours t'attendent", cta: "Voir les supports" },
     html: { eyebrow: "Pendant la formation", title: "Mets en pratique ce que tu apprends", cta: "Ouvrir les exercices" },
+    games: { eyebrow: "Pendant la formation", title: "Joue aux quiz en direct", cta: "Ouvrir les jeux" },
     validation: { eyebrow: "Fin de formation", title: "Valide tes acquis", cta: "Passer le quiz de validation" },
     satisfaction: { eyebrow: "Dernière étape", title: "Dis-nous ce que tu en as pensé", cta: "Répondre au questionnaire" },
     uploads: { eyebrow: "Pendant la formation", title: "Envoie tes productions", cta: "Ouvrir l'espace de dépôt" },
@@ -212,13 +218,16 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
   // La formation en trois temps : chaque rubrique trouve sa place.
   const PHASES: { n: string; title: string; desc: string; ids: SectionId[] }[] = [
     { n: "01", title: "Avant", desc: "Fais le point pour adapter la formation.", ids: ["positioning"] },
-    { n: "02", title: "Pendant", desc: "Les supports, la pratique, tes productions.", ids: ["files", "html", "uploads"] },
+    { n: "02", title: "Pendant", desc: "Les supports, la pratique, les jeux, tes productions.", ids: ["files", "html", "games", "uploads"] },
     { n: "03", title: "Après", desc: "Valide tes acquis et donne ton avis.", ids: ["validation", "satisfaction"] },
   ];
 
   return (
     <div data-morph-scope="" className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">
       {previewBanner}
+
+      {/* Partie lancée par le formateur : en tête de l'accueil, en direct. */}
+      {liveGames.map((g) => <LiveGameBanner key={g.id} session={g} preview={preview} onJoin={() => navigate(gamePlayPath(g.id))} />)}
 
       {/* Panneau noir au réseau de la marque : où en est le collaborateur, et la suite. */}
       <section className="relative overflow-hidden rounded-[10px] bg-black text-white fade-up" style={{ border: th.isDark ? `1px solid ${th.sep}` : undefined }}>
@@ -272,7 +281,7 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
                   {phase.ids.map((id, i) => {
                     const meta = SECTION_META[id];
                     return (
-                      <SectionRow key={id} morphName={sectionMorphName(id)} index={pi * 3 + i} label={meta.label} desc={meta.desc} Icon={meta.Icon} hue={meta.hue}
+                      <SectionRow key={id} morphName={sectionMorphName(id)} index={pi * 4 + i} label={meta.label} desc={meta.desc} Icon={meta.Icon} hue={meta.hue}
                         badge={badges[id]} disabled={isEmpty[id]} onClick={() => open(id)} />
                     );
                   })}

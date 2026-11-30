@@ -20,6 +20,8 @@ export type IncidentPage = "lecon" | "tableau_de_bord" | "outil_ia" | "exercice"
 export type IncidentStatus = "a_traiter" | "corrige";
 export type SatisfactionQuestionType = "qcm" | "rating" | "text" | "yes_no";
 export type CompanyQuizKind = "positioning" | "validation";
+export type CompanyGameKind = "quiz";
+export type CompanyGameStatus = "lobby" | "question" | "reveal" | "leaderboard" | "ended";
 export type StudioImageStatus = "pending" | "ready" | "failed";
 export type MissionSubmissionStatus = "draft" | "submitted";
 export type AiUsageMediaType = "image" | "video" | "audio" | "text";
@@ -2113,9 +2115,113 @@ export interface Database {
         Update: Partial<Database["public"]["Tables"]["company_student_uploads"]["Insert"]>;
         Relationships: never[];
       };
+      company_games: {
+        Row: {
+          id: string;
+          company_id: string;
+          title: string;
+          kind: CompanyGameKind;
+          questions: Json;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          title: string;
+          kind?: CompanyGameKind;
+          questions?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["company_games"]["Insert"]>;
+        Relationships: never[];
+      };
+      company_game_sessions: {
+        Row: {
+          id: string;
+          game_id: string | null;
+          company_id: string;
+          title: string;
+          status: CompanyGameStatus;
+          question_id: string | null;
+          question_index: number | null;
+          question_count: number;
+          played_ids: Json;
+          question: Json | null;
+          question_started_at: string | null;
+          question_ends_at: string | null;
+          reveal: Json | null;
+          host_id: string | null;
+          created_at: string;
+          updated_at: string;
+          ended_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          game_id?: string | null;
+          company_id: string;
+          title: string;
+          status?: CompanyGameStatus;
+          question_id?: string | null;
+          question_index?: number | null;
+          question_count?: number;
+          played_ids?: Json;
+          question?: Json | null;
+          question_started_at?: string | null;
+          question_ends_at?: string | null;
+          reveal?: Json | null;
+          host_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          ended_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["company_game_sessions"]["Insert"]>;
+        Relationships: never[];
+      };
+      company_game_players: {
+        Row: {
+          id: string;
+          session_id: string;
+          profile_id: string;
+          display_name: string;
+          score: number;
+          streak: number;
+          correct_count: number;
+          joined_at: string;
+        };
+        // Inscription et score : uniquement par join_company_game / submit_company_game_answer.
+        Insert: never;
+        Update: never;
+        Relationships: never[];
+      };
+      company_game_answers: {
+        Row: {
+          id: string;
+          session_id: string;
+          player_id: string;
+          question_id: string;
+          option_index: number;
+          is_correct: boolean;
+          points: number;
+          response_ms: number;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: never[];
+      };
     };
     Views: Record<string, never>;
     Functions: {
+      company_game_now: { Args: Record<string, never>; Returns: string };
+      join_company_game: { Args: { p_session_id: string }; Returns: string };
+      start_company_game_question: { Args: { p_session_id: string; p_question_id: string }; Returns: undefined };
+      extend_company_game_question: { Args: { p_session_id: string; p_seconds: number }; Returns: undefined };
+      reveal_company_game_question: { Args: { p_session_id: string }; Returns: undefined };
+      submit_company_game_answer: { Args: { p_session_id: string; p_question_id: string; p_option_index: number }; Returns: undefined };
       touch_learner_connection: {
         Args: Record<string, never>;
         Returns: string | null;

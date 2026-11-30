@@ -88,6 +88,9 @@ import { CompanyPositioningTestPage } from "@/app/pages/entreprise/CompanyPositi
 import { CompanyHtmlExercisePage } from "@/app/pages/entreprise/CompanyHtmlExercisePage";
 import { CompanySatisfactionTestPage } from "@/app/pages/entreprise/CompanySatisfactionTestPage";
 import { CompanyWelcomePage } from "@/app/pages/entreprise/CompanyWelcomePage";
+import { GameHostPage } from "@/app/pages/jeux/GameHostPage";
+import { GameScreenPage } from "@/app/pages/jeux/GameScreenPage";
+import { GamePlayPage } from "@/app/pages/jeux/GamePlayPage";
 
 // Aperçu local des Playgrounds natifs (développement uniquement).
 const PlaygroundDevPreview = lazy(() => import("@/app/playgrounds/PlaygroundDevPreview"));
@@ -302,6 +305,7 @@ function AppRoutes() {
         <Route path="clients" element={<RequireStaff><ClientsPage /></RequireStaff>} />
         <Route path="clients/entreprises/:companyId" element={<RequireStaff><CompanyDetailPage /></RequireStaff>} />
         <Route path="clients/entreprises/:companyId/preview" element={<RequireStaff><CompanyPreviewPage /></RequireStaff>} />
+        <Route path="clients/entreprises/:companyId/jeux/:sessionId" element={<RequireStaff><GameHostPage /></RequireStaff>} />
         <Route path="formations" element={<Navigate to="/sessions" replace />} />
         <Route path="formations/sessions/:sessionId" element={<LegacyRedirect to={(p) => `/sessions/${p.sessionId}`} />} />
         <Route path="formations/modeles" element={<Navigate to="/sessions/modeles" replace />} />
@@ -334,6 +338,9 @@ function AppRoutes() {
         <Route path="entreprise/html/:exerciseId" element={<RequireCompanyStudent><CompanyHtmlExercisePage /></RequireCompanyStudent>} />
         <Route path="entreprise/satisfaction/:testId" element={<RequireCompanyStudent><CompanySatisfactionTestPage /></RequireCompanyStudent>} />
       </Route>
+      {/* Jeux en direct, plein écran : projection (formateur) et écran du collaborateur. */}
+      <Route path="/jeux/ecran/:sessionId" element={<RequireAuth><RequireStaff><GameScreenPage /></RequireStaff></RequireAuth>} />
+      <Route path="/jeux/:sessionId" element={<RequireAuth><RequireCompanyStudent><GamePlayPage /></RequireCompanyStudent></RequireAuth>} />
       <Route path="/lesson/:lessonId" element={<RequireAuth><AccessGate redirectTo="/dashboard"><ExamLock><LessonPage /></ExamLock></AccessGate></RequireAuth>} />
       <Route path="/lesson/:lessonId/mission-envoyee" element={<RequireAuth><AccessGate redirectTo="/dashboard"><ExamLock><MissionSubmittedPage /></ExamLock></AccessGate></RequireAuth>} />
       {import.meta.env.DEV && (
