@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { Eye, Users, ClipboardList, FileText, Code2, Star, Tag, Award, BarChart3, Inbox, Building2, type LucideIcon } from "lucide-react";
+import { Eye, Users, ClipboardList, FileText, Code2, Star, Tag, Award, BarChart3, Inbox, Building2, Gamepad2, type LucideIcon } from "lucide-react";
 import { getCompany } from "@/app/lib/entreprise/companies";
 import { getCompanyOverview, type CompanyOverview } from "@/app/lib/entreprise/companyOverview";
 import { SectionTile, SectionGrid, SectionHeader, useSectionParam, sectionMorphName, type Hue, type TileBadge } from "@/app/components/entreprise/SectionTiles";
@@ -13,6 +13,7 @@ import { CompanySatisfactionTab } from "@/app/components/entreprise/CompanySatis
 import { CompanyCategoriesTab } from "@/app/components/entreprise/CompanyCategoriesTab";
 import { CompanyResultsTab } from "@/app/components/entreprise/CompanyResultsTab";
 import { CompanyStudentUploadsTab } from "@/app/components/entreprise/CompanyStudentUploadsTab";
+import { CompanyGamesTab } from "@/app/components/entreprise/CompanyGamesTab";
 import { ClientSessionsCard } from "@/app/components/sessions/ClientSessionsCard";
 import { EmailHistoryCard } from "@/app/components/sessions/EmailHistory";
 import { CompanyProfileCard } from "@/app/components/entreprise/CompanyProfileCard";
@@ -20,7 +21,7 @@ import type { TrainingSession } from "@/app/lib/trainingSessions";
 import { useAuth } from "@/app/state/auth-context";
 import { isAdmin } from "@/app/lib/permissions";
 
-const SECTION_IDS = ["employees", "positioning", "files", "html", "validation", "satisfaction", "results", "uploads", "categories"] as const;
+const SECTION_IDS = ["employees", "positioning", "files", "html", "games", "validation", "satisfaction", "results", "uploads", "categories"] as const;
 type SectionId = typeof SECTION_IDS[number];
 
 const plural = (n: number, word: string, pluralWord = `${word}s`) => `${n} ${n > 1 ? pluralWord : word}`;
@@ -33,6 +34,7 @@ const SECTIONS: { id: SectionId; label: string; desc: string; Icon: LucideIcon; 
   { id: "positioning", label: "Positionnement", desc: "Quiz à passer avant la formation.", Icon: ClipboardList, hue: "blue", badge: (o) => countBadge(o.positioning, "quiz", "quiz") },
   { id: "files", label: "Supports de cours", desc: "Documents mis à disposition des élèves.", Icon: FileText, hue: "teal", badge: (o) => countBadge(o.files, "fichier") },
   { id: "html", label: "Exercices HTML", desc: "Exercices interactifs de la formation.", Icon: Code2, hue: "pink", badge: (o) => countBadge(o.html, "exercice") },
+  { id: "games", label: "Jeux", desc: "Quiz live à lancer pendant la session, avec écran de projection.", Icon: Gamepad2, hue: "blue", badge: (o) => countBadge(o.games, "jeu", "jeux") },
   { id: "validation", label: "Quiz de validation", desc: "Quiz de fin de formation pour valider les acquis.", Icon: Award, hue: "amber", badge: (o) => countBadge(o.validation, "quiz", "quiz") },
   { id: "satisfaction", label: "Questionnaires", desc: "Questionnaires de satisfaction et retours.", Icon: Star, hue: "peach", badge: (o) => countBadge(o.surveys, "questionnaire") },
   { id: "results", label: "Résultats", desc: "Scores, synthèses et exports CSV.", Icon: BarChart3, hue: "violet", badge: (o) => countBadge(o.results, "réponse") },
@@ -89,6 +91,7 @@ export function CompanyDetailPage() {
           {section.id === "positioning" && <CompanyPositioningTab companyId={companyId} kind="positioning" />}
           {section.id === "files" && <CompanyFilesTab companyId={companyId} />}
           {section.id === "html" && <CompanyHtmlExercisesTab companyId={companyId} />}
+          {section.id === "games" && <CompanyGamesTab companyId={companyId} />}
           {section.id === "validation" && <CompanyPositioningTab companyId={companyId} kind="validation" />}
           {section.id === "satisfaction" && <CompanySatisfactionTab companyId={companyId} />}
           {section.id === "results" && <CompanyResultsTab companyId={companyId} />}
