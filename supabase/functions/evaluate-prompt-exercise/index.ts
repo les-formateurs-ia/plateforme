@@ -11,6 +11,7 @@ import { CORS_HEADERS, jsonResponse } from "../_shared/podcast-utils.ts";
 import { buildCourseContext } from "../_shared/course-context.ts";
 import { parsePedagogyStyle, pedagogyFeedbackToneBlock } from "../_shared/pedagogy-style.ts";
 import { serveWithVisitorTrial } from "../_shared/visitor-trial.ts";
+import { generateGeminiJson, toScore } from "../_shared/gemini-json.ts";
 
 const GEMINI_TEXT_MODEL = "gemini-3.6-flash";
 
@@ -78,10 +79,39 @@ Réponds UNIQUEMENT avec un objet JSON strict, sans texte autour, de cette forme
 "corrections" et "missing" peuvent être des tableaux vides si réellement rien à signaler (rare pour un score inférieur à 20).`;
 }
 
+// Forme imposée à Gemini (responseSchema) : sans elle, le modèle renvoyait
+// parfois un tableau ou un score en chaîne → « Réponse IA invalide ».
+const FEEDBACK_SCHEMA = {
+  type: "object",
+  required: ["score", "corrections", "missing", "verdict"],
+  propertyOrdering: ["score", "corrections", "missing", "verdict"],
+  properties: {
+    score: { type: "integer" },
+    corrections: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["excerpt", "suggestion", "explanation"],
+        properties: { excerpt: { type: "string" }, suggestion: { type: "string" }, explanation: { type: "string" } },
+      },
+    },
+    missing: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["title", "explanation"],
+        properties: { title: { type: "string" }, explanation: { type: "string" } },
+      },
+    },
+    verdict: { type: "string" },
+  },
+};
+
 function sanitizeFeedback(raw: unknown): Feedback | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  if (typeof r.score !== "number" || typeof r.verdict !== "string") return null;
+  const score = toScore(r.score);
+  if (score === null || typeof r.verdict !== "string" || !r.verdict.trim()) return null;
   const corrections = Array.isArray(r.corrections)
     ? r.corrections
         .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
@@ -95,7 +125,7 @@ function sanitizeFeedback(raw: unknown): Feedback | null {
         .filter((m) => m.title.trim().length > 0)
     : [];
   return {
-    score: Math.max(0, Math.min(20, Math.round(r.score))),
+    score: Math.max(0, Math.min(20, Math.round(score))),
     corrections,
     missing,
     verdict: r.verdict.trim(),
@@ -166,26 +196,16 @@ serveWithVisitorTrial(async (req, trial) => {
       : null;
 
     const evalPrompt = buildEvaluationPrompt(promptText.trim(), attemptNumber, courseContext, previous, pedagogyStyle);
-    const geminiResp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: { "x-goog-api-key": geminiApiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts: [{ text: evalPrompt }] }], generationConfig: { responseMimeType: "application/json" } }),
-      },
-    );
-    if (!geminiResp.ok) return jsonResponse({ error: `Gemini a échoué : ${await geminiResp.text()}` }, 502);
-    const geminiJson = await geminiResp.json();
-    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) return jsonResponse({ error: "Gemini n'a renvoyé aucune évaluation." }, 502);
-
-    let feedback: Feedback | null;
-    try {
-      feedback = sanitizeFeedback(JSON.parse(rawText));
-    } catch {
-      feedback = null;
-    }
-    if (!feedback) return jsonResponse({ error: "Réponse IA invalide, réessaie." }, 502);
+    const result = await generateGeminiJson({
+      apiKey: geminiApiKey,
+      model: GEMINI_TEXT_MODEL,
+      prompt: evalPrompt,
+      schema: FEEDBACK_SCHEMA,
+      sanitize: sanitizeFeedback,
+      logTag: "evaluate-prompt-exercise",
+    });
+    if (!result.ok) return jsonResponse({ error: result.error }, result.status);
+    const feedback = result.value;
 
     const { data: inserted, error: insertErr } = await supabase
       .from("prompt_exercise_attempts")

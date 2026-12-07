@@ -19,6 +19,7 @@ import { CORS_HEADERS, jsonResponse, runInBackground, base64ToUint8Array } from 
 import { buildCourseContext } from "../_shared/course-context.ts";
 import { parsePedagogyStyle, pedagogyFeedbackToneBlock } from "../_shared/pedagogy-style.ts";
 import { serveWithVisitorTrial } from "../_shared/visitor-trial.ts";
+import { generateGeminiJson, toScore } from "../_shared/gemini-json.ts";
 
 const GEMINI_TEXT_MODEL = "gemini-3.6-flash";
 const GEMINI_IMAGE_MODEL = "gemini-3.1-flash-image";
@@ -45,10 +46,40 @@ const MODE_GUIDANCE: Record<Mode, string> = {
   video: `Tu évalues un prompt pour un générateur de VIDÉO (type Veo). Les critères spécifiques à ce medium, en plus de ceux d'un prompt image (sujet, style, éclairage, cadrage) : description du mouvement/de l'action dans le temps, mouvement de caméra (fixe, travelling, zoom...), durée/rythme implicite, cohérence temporelle (un seul plan clair, pas une succession de scènes différentes sans lien — les modèles actuels génèrent un plan continu court, pas un montage), et absence d'éléments qui nécessiteraient plusieurs plans ou une histoire longue. Rappelle que "vidéo" veut dire mouvement réel dans le temps, pas juste une scène statique décrite en détail.`,
 };
 
+// Forme imposée à Gemini (responseSchema) : sans elle, le modèle renvoyait
+// parfois un tableau ou un score en chaîne → « Réponse IA invalide ».
+const FEEDBACK_SCHEMA = {
+  type: "object",
+  required: ["score", "corrections", "missing", "verdict", "correctedPrompt"],
+  propertyOrdering: ["score", "corrections", "missing", "correctedPrompt", "verdict"],
+  properties: {
+    score: { type: "integer" },
+    corrections: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["excerpt", "suggestion", "explanation"],
+        properties: { excerpt: { type: "string" }, suggestion: { type: "string" }, explanation: { type: "string" } },
+      },
+    },
+    missing: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["title", "explanation"],
+        properties: { title: { type: "string" }, explanation: { type: "string" } },
+      },
+    },
+    verdict: { type: "string" },
+    correctedPrompt: { type: "string" },
+  },
+};
+
 function sanitizeFeedback(raw: unknown): Feedback | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  if (typeof r.score !== "number" || typeof r.verdict !== "string" || typeof r.correctedPrompt !== "string" || !r.correctedPrompt.trim()) return null;
+  const score = toScore(r.score);
+  if (score === null || typeof r.verdict !== "string" || !r.verdict.trim() || typeof r.correctedPrompt !== "string" || !r.correctedPrompt.trim()) return null;
   const corrections = Array.isArray(r.corrections)
     ? r.corrections
         .filter((c): c is Record<string, unknown> => !!c && typeof c === "object")
@@ -61,7 +92,7 @@ function sanitizeFeedback(raw: unknown): Feedback | null {
         .map((m) => ({ title: String(m.title ?? ""), explanation: String(m.explanation ?? "") }))
         .filter((m) => m.title.trim().length > 0)
     : [];
-  return { score: Math.max(0, Math.min(20, Math.round(r.score))), corrections, missing, verdict: r.verdict.trim(), correctedPrompt: r.correctedPrompt.trim() };
+  return { score: Math.max(0, Math.min(20, Math.round(score))), corrections, missing, verdict: r.verdict.trim(), correctedPrompt: r.correctedPrompt.trim() };
 }
 
 function buildEvaluationPrompt(mode: Mode, studentPrompt: string, attemptNumber: number, courseContext: string, previous: PreviousAttempt | null, pedagogyStyle: string): string {
@@ -230,23 +261,16 @@ serveWithVisitorTrial(async (req, trial) => {
     const attemptNumber = (allSessionRows?.[0]?.attempt_number ?? 0) + 1;
 
     const evalPrompt = buildEvaluationPrompt(mode as Mode, promptText.trim(), attemptNumber, courseContext, previous, pedagogyStyle);
-    const geminiResp = await fetch(`${GEMINI_API_BASE}/models/${GEMINI_TEXT_MODEL}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": geminiApiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: evalPrompt }] }], generationConfig: { responseMimeType: "application/json" } }),
+    const result = await generateGeminiJson({
+      apiKey: geminiApiKey,
+      model: GEMINI_TEXT_MODEL,
+      prompt: evalPrompt,
+      schema: FEEDBACK_SCHEMA,
+      sanitize: sanitizeFeedback,
+      logTag: "evaluate-media-exercise",
     });
-    if (!geminiResp.ok) return jsonResponse({ error: `Gemini a échoué : ${await geminiResp.text()}` }, 502);
-    const geminiJson = await geminiResp.json();
-    const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) return jsonResponse({ error: "Gemini n'a renvoyé aucune évaluation." }, 502);
-
-    let feedback: Feedback | null;
-    try {
-      feedback = sanitizeFeedback(JSON.parse(rawText));
-    } catch {
-      feedback = null;
-    }
-    if (!feedback) return jsonResponse({ error: "Réponse IA invalide, réessaie." }, 502);
+    if (!result.ok) return jsonResponse({ error: result.error }, result.status);
+    const feedback = result.value;
 
     const { data: inserted, error: insertErr } = await supabase
       .from("media_exercise_attempts")

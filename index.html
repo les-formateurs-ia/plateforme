@@ -1,9 +1,16 @@
 
   <!DOCTYPE html>
-  <html lang="en">
+  <!-- lang="fr" + notranslate : avec lang="en", Chrome proposait (ou
+       appliquait d'office) une « traduction » anglais → français. Le
+       traducteur remplace les textes par ses propres balises <font>, React
+       ne retrouve plus ses nœuds au rendu suivant (removeChild/insertBefore)
+       et toute l'app tombe en page blanche — ex. l'exercice prompts dès que
+       les repères s'allument à la frappe. -->
+  <html lang="fr" translate="no">
     <head>
       
       <meta charset="UTF-8" />
+      <meta name="google" content="notranslate" />
       <!-- viewport-fit=cover : sans ça, l'app ne dessine pas sous l'encoche/la
            barre d'accueil sur iOS et env(safe-area-inset-*) reste à 0 partout
            (cf. MainLayout.tsx et theme.css pour l'usage de ces variables). -->
