@@ -249,7 +249,7 @@ export function CopyButton({ text, label = "Copier" }: { text: string; label?: s
         }
       }}
       className="inline-flex items-center gap-1 text-xs font-semibold transition-opacity hover-fine:opacity-70" style={{ color: th.fg3 }}>
-      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{copied ? "Copié" : label}
+      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}<span>{copied ? "Copié" : label}</span>
     </button>
   );
 }
@@ -294,6 +294,10 @@ export function CompareSlider({ before, after, beforeLabel, afterLabel }: { befo
 
 // Repères d'un bon prompt, allumés au fil de la frappe (détection simple par
 // mots-clés : un coup de pouce, pas une note — la vraie note vient de l'IA).
+// Le libellé est dans son propre <span> : si un traducteur du navigateur
+// (Google Traduction, Edge…) remplace le nœud texte, React ne s'en sert plus
+// comme repère pour insérer l'icône qui change, sinon insertBefore plante et
+// toute l'app se démonte (page blanche).
 export function PromptCues({ text, cues }: { text: string; cues: { label: string; test: RegExp; hint: string }[] }) {
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -304,7 +308,7 @@ export function PromptCues({ text, cues }: { text: string; cues: { label: string
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors duration-300"
             style={on ? { background: "var(--grad-iris)", color: "#000" } : { border: "1px solid rgba(255,255,255,0.2)", color: "rgba(255,255,255,0.5)" }}>
             {on ? <Check className="w-3 h-3" strokeWidth={3} /> : <span className="w-1.5 h-1.5 rounded-full bg-white/30" />}
-            {c.label}
+            <span>{c.label}</span>
           </span>
         );
       })}
