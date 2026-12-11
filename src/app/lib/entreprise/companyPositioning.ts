@@ -1,6 +1,7 @@
-// Quiz d'une entreprise — QCM, miroir de quiz_questions/quiz_options (voir
-// AdminLessonEditorPage) mais scopé par entreprise et sans notion de
-// remédiation : un seul essai enregistré par élève. Deux usages partagent
+// Quiz d'une entreprise — QCM noté en points, scopé par entreprise et sans
+// notion de remédiation : un seul essai enregistré par élève. Chaque
+// réponse vaut un nombre de points ; une question est à choix unique ou
+// multiple (les points des réponses cochées s'additionnent). Deux usages partagent
 // les mêmes tables, distingués par kind : le test de positionnement (avant
 // la formation) et le quiz de validation (après).
 import { supabase } from "@/app/lib/supabase/client";
@@ -22,15 +23,35 @@ export interface PositioningTestRow {
   questionCount: number;
 }
 
-export interface QuizOptionDraft { id?: string; label: string; isCorrect: boolean; }
+export type QuizQuestionType = "single" | "multiple";
+export const QUESTION_TYPE_LABEL: Record<QuizQuestionType, string> = { single: "Choix unique", multiple: "Choix multiple" };
+
+export interface QuizOptionDraft { id?: string; label: string; points: number; }
 // Section ouverte par la question (titre + phrase d'introduction) : les
 // questions suivantes en font partie jusqu'à la section suivante.
 export interface QuizSection { title: string; description: string; }
-export interface QuizQuestionDraft { id?: string; question: string; explanation: string; options: QuizOptionDraft[]; section?: QuizSection | null; }
+export interface QuizQuestionDraft {
+  id?: string; question: string; explanation: string; type: QuizQuestionType; options: QuizOptionDraft[]; section?: QuizSection | null;
+}
 
-// Sans bonne réponse cochée, une question est une auto-évaluation : elle
-// n'entre pas dans le score.
-export const isScoredQuestion = (q: { options: { isCorrect: boolean }[] }) => q.options.some((o) => o.isCorrect);
+type Scorable = { type: QuizQuestionType; options: { id?: string; points: number }[] };
+
+// Maximum d'une question : la meilleure réponse (choix unique) ou la somme
+// des réponses positives (choix multiple).
+export function questionMaxPoints(q: Scorable): number {
+  const pts = q.options.map((o) => o.points);
+  return q.type === "multiple" ? pts.filter((p) => p > 0).reduce((a, b) => a + b, 0) : Math.max(0, ...pts);
+}
+
+// Une question dont aucune réponse ne rapporte de point est une
+// auto-évaluation : elle n'entre pas dans le score.
+export const isScoredQuestion = (q: Scorable) => questionMaxPoints(q) > 0;
+
+export function questionPoints(q: Scorable, selectedIds: string[]): number {
+  return q.options.filter((o) => o.id && selectedIds.includes(o.id)).reduce((a, o) => a + o.points, 0);
+}
+
+export const formatPoints = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")} pt${Math.abs(n) > 1 ? "s" : ""}`;
 
 const sectionOf = (q: { section_title: string | null; section_description: string | null }): QuizSection | null =>
   q.section_title ? { title: q.section_title, description: q.section_description ?? "" } : null;
@@ -88,7 +109,7 @@ export async function renamePositioningTest(testId: string, title: string): Prom
 export async function getPositioningQuestions(testId: string): Promise<QuizQuestionDraft[]> {
   const { data: questionRows, error } = await supabase
     .from("company_positioning_questions")
-    .select("id, question, explanation, order_index, section_title, section_description")
+    .select("id, question, explanation, order_index, section_title, section_description, question_type")
     .eq("test_id", testId)
     .order("order_index");
   if (error) throw error;
@@ -96,7 +117,7 @@ export async function getPositioningQuestions(testId: string): Promise<QuizQuest
 
   const { data: optionRows, error: optionsError } = await supabase
     .from("company_positioning_options")
-    .select("id, question_id, label, is_correct, order_index")
+    .select("id, question_id, label, points, order_index")
     .in("question_id", questionRows.map((q) => q.id))
     .order("order_index");
   if (optionsError) throw optionsError;
@@ -105,8 +126,9 @@ export async function getPositioningQuestions(testId: string): Promise<QuizQuest
     id: q.id,
     question: q.question,
     explanation: q.explanation ?? "",
+    type: q.question_type,
     section: sectionOf(q),
-    options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, isCorrect: o.is_correct })),
+    options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, points: o.points })),
   }));
 }
 
@@ -130,7 +152,7 @@ export async function savePositioningQuestions(testId: string, questions: QuizQu
   for (let qIndex = 0; qIndex < kept.length; qIndex++) {
     const q = kept[qIndex];
     const fields = {
-      question: q.question.trim(), explanation: q.explanation.trim() || null, order_index: qIndex,
+      question: q.question.trim(), explanation: q.explanation.trim() || null, order_index: qIndex, question_type: q.type,
       section_title: q.section?.title.trim() || null, section_description: q.section?.title.trim() ? q.section.description.trim() || null : null,
     };
     let questionId = q.id;
@@ -162,7 +184,8 @@ async function saveQuestionOptions(questionId: string, options: QuizOptionDraft[
 
   for (let oIndex = 0; oIndex < kept.length; oIndex++) {
     const o = kept[oIndex];
-    const fields = { label: o.label.trim(), is_correct: o.isCorrect, order_index: oIndex };
+    const points = Math.round(o.points) || 0;
+    const fields = { label: o.label.trim(), points, is_correct: points > 0, order_index: oIndex };
     const { error } = o.id
       ? await supabase.from("company_positioning_options").update(fields).eq("id", o.id)
       : await supabase.from("company_positioning_options").insert({ question_id: questionId, ...fields });
@@ -178,6 +201,8 @@ export interface VisiblePositioningTest {
   questionCount: number;
   done: boolean;
   score: number | null;
+  points: number | null;
+  maxPoints: number | null;
 }
 
 export async function listVisiblePositioningTests(companyId: string, studentId: string, kind: CompanyQuizKind): Promise<VisiblePositioningTest[]> {
@@ -195,27 +220,31 @@ export async function listVisiblePositioningTests(companyId: string, studentId: 
 
   const { data: attempts, error: attemptsError } = await supabase
     .from("company_positioning_attempts")
-    .select("test_id, score")
+    .select("test_id, score, points, max_points")
     .eq("student_id", studentId)
     .in("test_id", tests.map((t) => t.id));
   if (attemptsError) throw attemptsError;
-  const scoreByTest = new Map<string, number | null>();
-  for (const a of attempts ?? []) scoreByTest.set(a.test_id, a.score);
+  const byTest = new Map((attempts ?? []).map((a) => [a.test_id, a]));
 
-  return tests.map((t) => ({
-    id: t.id, title: t.title, questionCount: counts.get(t.id) ?? 0,
-    done: scoreByTest.has(t.id), score: scoreByTest.get(t.id) ?? null,
-  }));
+  return tests.map((t) => {
+    const a = byTest.get(t.id);
+    return {
+      id: t.id, title: t.title, questionCount: counts.get(t.id) ?? 0, done: !!a,
+      score: a?.score == null ? null : Number(a.score),
+      points: a?.points == null ? null : Number(a.points), maxPoints: a?.max_points == null ? null : Number(a.max_points),
+    };
+  });
 }
 
 export interface PositioningQuestionForStudent {
   id: string;
   question: string;
+  type: QuizQuestionType;
   section: QuizSection | null;
-  options: { id: string; label: string; isCorrect: boolean }[];
+  options: { id: string; label: string; points: number }[];
 }
 
-// isCorrect voyage jusqu'au client pour calculer le score localement à la
+// points voyage jusqu'au client pour calculer le score localement à la
 // soumission — même convention que le quiz de leçon CPF (lib/learning.ts,
 // getLessonContent), pas de vérification serveur séparée dans ce codebase.
 export async function getPositioningTestForTaking(testId: string): Promise<{ title: string; kind: CompanyQuizKind; questions: PositioningQuestionForStudent[] }> {
@@ -224,14 +253,14 @@ export async function getPositioningTestForTaking(testId: string): Promise<{ tit
 
   const { data: questionRows, error } = await supabase
     .from("company_positioning_questions")
-    .select("id, question, order_index, section_title, section_description")
+    .select("id, question, order_index, section_title, section_description, question_type")
     .eq("test_id", testId)
     .order("order_index");
   if (error) throw error;
 
   const { data: optionRows, error: optionsError } = await supabase
     .from("company_positioning_options")
-    .select("id, question_id, label, is_correct, order_index")
+    .select("id, question_id, label, points, order_index")
     .in("question_id", (questionRows ?? []).map((q) => q.id))
     .order("order_index");
   if (optionsError) throw optionsError;
@@ -240,29 +269,44 @@ export async function getPositioningTestForTaking(testId: string): Promise<{ tit
     title: test.title,
     kind: test.kind,
     questions: (questionRows ?? []).map((q) => ({
-      id: q.id, question: q.question, section: sectionOf(q),
-      options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, isCorrect: o.is_correct })),
+      id: q.id, question: q.question, type: q.question_type, section: sectionOf(q),
+      options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, points: o.points })),
     })),
   };
 }
 
-// scored : false pour une question sans bonne réponse (absent dans les
-// tentatives antérieures : toutes les questions étaient notées).
-export interface PositioningAnswer { questionId: string; selectedOptionId: string; correct: boolean; scored?: boolean; }
+// Réponse enregistrée : réponses cochées (selectedOptionIds ; les
+// tentatives antérieures n'ont que selectedOptionId), points obtenus et
+// maximum de la question. correct : tous les points de la question.
+// scored : false pour une question sans point (auto-évaluation).
+export interface PositioningAnswer {
+  questionId: string; selectedOptionId: string; selectedOptionIds?: string[];
+  points?: number; maxPoints?: number; correct: boolean; scored?: boolean;
+}
+export const selectedIdsOf = (a: PositioningAnswer) => a.selectedOptionIds ?? (a.selectedOptionId ? [a.selectedOptionId] : []);
 
-// Score sur les seules questions notées ; null si aucune ne l'est.
-export function positioningScore(answers: PositioningAnswer[]): number | null {
-  const scored = answers.filter((a) => a.scored !== false);
-  return scored.length ? Math.round((scored.filter((a) => a.correct).length / scored.length) * 100) : null;
+export function buildPositioningAnswer(q: PositioningQuestionForStudent, selectedIds: string[]): PositioningAnswer {
+  const max = questionMaxPoints(q);
+  const points = questionPoints(q, selectedIds);
+  return { questionId: q.id, selectedOptionId: selectedIds[0] ?? "", selectedOptionIds: selectedIds, points, maxPoints: max, correct: max > 0 && points >= max, scored: max > 0 };
 }
 
-export async function submitPositioningAttempt(testId: string, companyId: string, studentId: string, answers: PositioningAnswer[]): Promise<number | null> {
-  const score = positioningScore(answers);
+export type PositioningResult = { points: number; maxPoints: number; score: number | null };
+
+// Total de points, maximum possible et pourcentage (null sans question notée).
+export function positioningResult(answers: PositioningAnswer[]): PositioningResult {
+  const points = answers.reduce((t, a) => t + (a.points ?? 0), 0);
+  const maxPoints = answers.reduce((t, a) => t + (a.maxPoints ?? 0), 0);
+  return { points, maxPoints, score: maxPoints > 0 ? Math.round((Math.max(0, points) / maxPoints) * 100) : null };
+}
+
+export async function submitPositioningAttempt(testId: string, companyId: string, studentId: string, answers: PositioningAnswer[]): Promise<PositioningResult> {
+  const result = positioningResult(answers);
   const { error } = await supabase
     .from("company_positioning_attempts")
-    .insert({ test_id: testId, company_id: companyId, student_id: studentId, score, answers });
+    .insert({ test_id: testId, company_id: companyId, student_id: studentId, score: result.score, points: result.points, max_points: result.maxPoints, answers });
   if (error) throw error;
-  return score;
+  return result;
 }
 
 // ── Staff : résultats ─────────────────────────────────────────────────────
@@ -272,6 +316,8 @@ export interface PositioningAttemptRow {
   testId: string;
   studentId: string;
   score: number | null;
+  points: number;
+  maxPoints: number;
   answers: PositioningAnswer[];
   createdAt: string;
 }
@@ -279,12 +325,13 @@ export interface PositioningAttemptRow {
 export async function listCompanyPositioningAttempts(companyId: string): Promise<PositioningAttemptRow[]> {
   const { data, error } = await supabase
     .from("company_positioning_attempts")
-    .select("id, test_id, student_id, score, answers, created_at")
+    .select("id, test_id, student_id, score, points, max_points, answers, created_at")
     .eq("company_id", companyId)
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []).map((a) => ({
     id: a.id, testId: a.test_id, studentId: a.student_id, score: a.score == null ? null : Number(a.score),
+    points: Number(a.points ?? 0), maxPoints: Number(a.max_points ?? 0),
     answers: (a.answers ?? []) as PositioningAnswer[], createdAt: a.created_at,
   }));
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus, Trash2, CheckCircle2, Circle, Pencil, ClipboardList, Award, HelpCircle, Upload, Download, Heading } from "lucide-react";
+import { Plus, Trash2, Pencil, ClipboardList, Award, HelpCircle, Upload, Download, Heading } from "lucide-react";
 import { useTh } from "@/app/theme/theme";
 import { useAuth } from "@/app/state/auth-context";
 import { Dialog, DialogContent } from "@/app/components/ui/dialog";
@@ -11,18 +11,18 @@ import {
 import { useQuestionList, QuestionCardHeader, StickyEditorBar } from "@/app/components/entreprise/QuestionListEditor";
 import {
   listPositioningTests, createPositioningTest, togglePositioningTestVisibility, deletePositioningTest, renamePositioningTest,
-  getPositioningQuestions, savePositioningQuestions, QUIZ_KIND_LABEL,
-  type PositioningTestRow, type QuizQuestionDraft, type CompanyQuizKind,
+  getPositioningQuestions, savePositioningQuestions, questionMaxPoints, formatPoints, QUIZ_KIND_LABEL, QUESTION_TYPE_LABEL,
+  type PositioningTestRow, type QuizQuestionDraft, type QuizQuestionType, type CompanyQuizKind,
 } from "@/app/lib/entreprise/companyPositioning";
 import { parseQuizCsv, downloadQuizCsvTemplate } from "@/app/lib/entreprise/quizCsv";
 
-const EMPTY_OPTION = () => ({ label: "", isCorrect: false });
+const EMPTY_OPTION = () => ({ label: "", points: 0 });
 
 // L'éditeur aligne sections et questions dans une seule liste ordonnée ; à
 // l'enregistrement, une section s'attache à la question qui la suit.
 type EditorItem = QuizQuestionDraft & { kind: "question" | "section"; title: string; description: string };
-const EMPTY_QUESTION = (): EditorItem => ({ kind: "question", question: "", explanation: "", options: [EMPTY_OPTION(), EMPTY_OPTION()], title: "", description: "" });
-const EMPTY_SECTION = (): EditorItem => ({ kind: "section", question: "", explanation: "", options: [], title: "", description: "" });
+const EMPTY_QUESTION = (): EditorItem => ({ kind: "question", type: "single", question: "", explanation: "", options: [EMPTY_OPTION(), EMPTY_OPTION()], title: "", description: "" });
+const EMPTY_SECTION = (): EditorItem => ({ kind: "section", type: "single", question: "", explanation: "", options: [], title: "", description: "" });
 const asQuestion = (q: QuizQuestionDraft): EditorItem => ({ ...q, kind: "question", title: "", description: "" });
 
 function toItems(questions: QuizQuestionDraft[]): EditorItem[] {
@@ -44,13 +44,34 @@ function toDrafts(items: EditorItem[]): { drafts: QuizQuestionDraft[]; error: st
     }
     if (!item.question.trim()) continue;
     drafts.push({
-      id: item.id, question: item.question, explanation: item.explanation, options: item.options,
+      id: item.id, question: item.question, explanation: item.explanation, type: item.type, options: item.options,
       section: pending ? { title: pending.title.trim(), description: pending.description.trim() } : null,
     });
     pending = null;
   }
   if (pending) return { drafts, error: `La section « ${pending.title.trim()} » ne contient aucune question.` };
   return { drafts, error: null };
+}
+
+// Points d'une réponse : saisie libre (« - » en cours de frappe), entier enregistré.
+function PointsInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const th = useTh();
+  const [text, setText] = useState(String(value));
+  useEffect(() => { if (Number(text) !== value) setText(String(value)); }, [value]);
+  return (
+    <label className="shrink-0 flex items-center gap-1 rounded-[4px] g-input pr-2" title="Points de la réponse (négatif possible)">
+      <input value={text} inputMode="numeric" aria-label="Points"
+        onChange={(e) => {
+          const t = e.target.value.replace(/[^\d-]/g, "").replace(/(?!^)-/g, "").slice(0, 5);
+          setText(t);
+          const n = Number(t);
+          onChange(t && t !== "-" && Number.isFinite(n) ? Math.max(-1000, Math.min(1000, Math.trunc(n))) : 0);
+        }}
+        className="w-11 bg-transparent px-2 py-2 text-sm text-right tabular-nums font-bold outline-none"
+        style={{ color: value > 0 ? SUCCESS : value < 0 ? th.danger : th.fg3 }} />
+      <span className="text-xs" style={{ color: th.fg3 }}>pt</span>
+    </label>
+  );
 }
 
 const KIND_DESCRIPTION: Record<CompanyQuizKind, string> = {
@@ -126,7 +147,7 @@ export function CompanyPositioningTab({ companyId, kind }: { companyId: string; 
         return;
       }
       const kept = questions.items.filter((q) => q.kind === "section" || q.question.trim() || q.options.some((o) => o.label.trim()));
-      questions.reset([...kept, ...imported.map(asQuestion)]);
+      questions.reset([...kept, ...toItems(imported)]);
       if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, ""));
       setError(errors.length ? `${errors.length} ligne${errors.length > 1 ? "s" : ""} ignorée${errors.length > 1 ? "s" : ""} :\n${errors.slice(0, 5).join("\n")}${errors.length > 5 ? "\n…" : ""}` : null);
       toast.success(`${imported.length} question${imported.length > 1 ? "s" : ""} importée${imported.length > 1 ? "s" : ""}. Vérifiez puis enregistrez.`);
@@ -211,7 +232,7 @@ export function CompanyPositioningTab({ companyId, kind }: { companyId: string; 
       <Dialog open={dialogOpen} onOpenChange={(v) => !saving && setDialogOpen(v)}>
         <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHero Icon={KindIcon} title={editingId ? "Modifier le quiz" : `Nouveau ${singular.toLowerCase()}`}
-            desc={`${KIND_DESCRIPTION[kind]} Cochez la bonne réponse de chaque question, ou aucune pour une question d'auto-évaluation (non notée). Les sections regroupent les questions qui les suivent.`} />
+            desc={`${KIND_DESCRIPTION[kind]} Choisissez le type de chaque question (choix unique ou multiple) et donnez des points à chaque réponse : le total classe les apprenants. Sans aucun point, la question n'est pas notée. Les sections regroupent les questions qui les suivent.`} />
 
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre du quiz" className="w-full rounded-[4px] px-4 py-3 text-base font-semibold g-input" />
 
@@ -219,14 +240,14 @@ export function CompanyPositioningTab({ companyId, kind }: { companyId: string; 
             <KitHeading right={
               <div className="flex items-center gap-2 flex-wrap">
                 <button type="button" onClick={downloadQuizCsvTemplate} className="inline-flex items-center gap-1 text-xs font-semibold hover:opacity-70" style={{ color: th.fg3 }}
-                  title="Format : question;reponse_1;…;reponse_5;bonne_reponse;explication">
+                  title="Format : section;description_section;question;type;reponse_1;points_1;…;reponse_6;points_6;explication">
                   <Download className="w-3.5 h-3.5" />Modèle CSV
                 </button>
                 <GhostButton sm Icon={Upload} onClick={() => csvInput.current?.click()}>Importer un CSV</GhostButton>
                 <input ref={csvInput} type="file" accept=".csv,text/csv" className="hidden"
                   onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void handleCsvImport(file); }} />
               </div>
-            }>Questions ({questions.items.filter((q) => q.kind === "question").length})</KitHeading>
+            }>Questions ({questions.items.filter((q) => q.kind === "question").length}) · {formatPoints(questions.items.filter((q) => q.kind === "question").reduce((t, q) => t + questionMaxPoints(q), 0))} au total</KitHeading>
           </div>
 
           <div className="space-y-4">
@@ -246,25 +267,32 @@ export function CompanyPositioningTab({ companyId, kind }: { companyId: string; 
                   </div>
                 </div>
               );
-              const scored = q.options.some((o) => o.isCorrect);
+              const max = questionMaxPoints(q);
               return (
               <div key={q._key} ref={questions.registerNode(q._key)}>
                 <SubCard>
                   <QuestionCardHeader index={qIndex} count={questions.items.length} n={n}
-                    label={<span className="inline-flex items-center gap-2">Question{!scored && <Pill>Non notée</Pill>}</span>}
+                    label={<span className="inline-flex items-center gap-2">Question<Pill>{max ? `${formatPoints(max)} max` : "Non notée"}</Pill></span>}
                     onMove={(delta) => questions.move(qIndex, delta)} onRemove={() => questions.remove(qIndex)} />
                   <input value={q.question} onChange={(e) => questions.update(qIndex, { question: e.target.value })} placeholder="Intitulé de la question"
                     className="w-full rounded-[4px] px-3.5 py-2.5 text-sm font-semibold g-input mb-3" />
+                  <div className="flex items-center gap-1 mb-3" role="radiogroup" aria-label="Type de question">
+                    {(["single", "multiple"] as QuizQuestionType[]).map((t) => (
+                      <button key={t} type="button" role="radio" aria-checked={q.type === t} onClick={() => questions.update(qIndex, { type: t })}
+                        className="text-xs font-bold px-3 py-1.5 rounded-[4px] transition-colors"
+                        style={q.type === t ? { background: h.gradient, color: "#000" } : { color: th.fg2, border: `1px solid ${th.sep}` }}>
+                        {QUESTION_TYPE_LABEL[t]}
+                      </button>
+                    ))}
+                    <span className="text-[11px] ml-2" style={{ color: th.fg3 }}>{q.type === "multiple" ? "Les points des réponses cochées s'additionnent." : "Une seule réponse possible."}</span>
+                  </div>
                   <div className="space-y-2 mb-3">
                     {q.options.map((o, oIndex) => (
                       <div key={oIndex} className="flex items-center gap-2">
-                        <button type="button" onClick={() => updateOptions(qIndex, (opts) => opts.map((x, j) => ({ ...x, isCorrect: j === oIndex && !o.isCorrect })))}
-                          title={o.isCorrect ? "Bonne réponse (cliquer pour retirer : question non notée)" : "Marquer comme bonne réponse"} className="shrink-0 transition-transform hover:scale-110">
-                          {o.isCorrect ? <CheckCircle2 className="w-5 h-5" style={{ color: SUCCESS }} /> : <Circle className="w-5 h-5" style={{ color: th.fg3 }} />}
-                        </button>
                         <input value={o.label} onChange={(e) => updateOptions(qIndex, (opts) => opts.map((x, j) => (j === oIndex ? { ...x, label: e.target.value } : x)))}
                           placeholder={`Réponse ${oIndex + 1}`} className="flex-1 rounded-[4px] px-3 py-2 text-sm g-input"
-                          style={o.isCorrect ? { borderColor: "rgba(106,222,177,0.55)" } : undefined} />
+                          style={o.points > 0 ? { borderColor: "rgba(106,222,177,0.55)" } : undefined} />
+                        <PointsInput value={o.points} onChange={(points) => updateOptions(qIndex, (opts) => opts.map((x, j) => (j === oIndex ? { ...x, points } : x)))} />
                         <IconAction Icon={Trash2} onClick={() => updateOptions(qIndex, (opts) => opts.filter((_, j) => j !== oIndex))} title="Supprimer la réponse" />
                       </div>
                     ))}
@@ -273,7 +301,7 @@ export function CompanyPositioningTab({ companyId, kind }: { companyId: string; 
                   </div>
                   <textarea value={q.explanation} onChange={(e) => questions.update(qIndex, { explanation: e.target.value })} placeholder="Explication affichée après réponse (optionnel)"
                     rows={2} className="w-full rounded-[4px] px-3 py-2 text-xs g-input resize-none" />
-                  {!scored && <p className="text-[11px] mt-2" style={{ color: th.fg3 }}>Aucune bonne réponse cochée : question d'auto-évaluation, hors score.</p>}
+                  {!max && <p className="text-[11px] mt-2" style={{ color: th.fg3 }}>Aucune réponse ne rapporte de point : question d'auto-évaluation, hors score.</p>}
                 </SubCard>
               </div>
               );

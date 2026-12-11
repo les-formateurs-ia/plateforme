@@ -24,7 +24,7 @@ const plural = (n: number, word: string, pluralWord = `${word}s`) => `${n} ${n >
 // ── Quiz et questionnaires : un grand encart pleine largeur par élément ──
 
 // Quiz (score affiché une fois fait) ou questionnaire (remerciement, pas de score).
-type FeaturedItem = Pick<VisiblePositioningTest, "id" | "title" | "questionCount" | "done"> & { score?: number | null };
+type FeaturedItem = Pick<VisiblePositioningTest, "id" | "title" | "questionCount" | "done"> & { score?: number | null; points?: number | null; maxPoints?: number | null };
 
 export function FeaturedQuizzes({ tests, Icon, kindLabel, intro, emptyTitle = "Aucun quiz pour l'instant", emptyHint, variant = "quiz", onStart }: {
   tests: FeaturedItem[]; Icon: LucideIcon; kindLabel: string; intro: string; emptyTitle?: string; emptyHint: string; variant?: "quiz" | "survey"; onStart: (id: string) => void;
@@ -80,8 +80,13 @@ function FeaturedQuizTile({ test, Icon, kindLabel, intro, variant, index, onStar
               ) : test.done ? (
                 <>
                   <Trophy className="w-6 h-6 mb-1" style={{ color: SUCCESS }} />
-                  <span className="text-4xl font-black tabular-nums" style={{ color: th.fg, fontFamily: "'Funnel Display',sans-serif" }}>{test.score}%</span>
-                  <span className="text-xs font-bold uppercase tracking-widest mt-1" style={{ color: th.fg3 }}>Ton score</span>
+                  {test.points != null && test.maxPoints ? <>
+                    <span className="text-4xl font-black tabular-nums" style={{ color: th.fg, fontFamily: "'Funnel Display',sans-serif" }}>{test.points}</span>
+                    <span className="text-xs font-bold uppercase tracking-widest mt-1" style={{ color: th.fg3 }}>pts sur {test.maxPoints}</span>
+                  </> : <>
+                    <span className="text-4xl font-black tabular-nums" style={{ color: th.fg, fontFamily: "'Funnel Display',sans-serif" }}>{test.score}%</span>
+                    <span className="text-xs font-bold uppercase tracking-widest mt-1" style={{ color: th.fg3 }}>Ton score</span>
+                  </>}
                 </>
               ) : (
                 <>

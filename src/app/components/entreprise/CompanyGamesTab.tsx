@@ -31,7 +31,7 @@ import { parseQuizCsv, downloadQuizCsvTemplate } from "@/app/lib/entreprise/quiz
 const fromQuizDraft = (q: QuizQuestionDraft): GameQuestion => ({
   ...newGameQuestion(),
   question: q.question,
-  options: q.options.filter((o) => o.label.trim()).slice(0, GAME_MAX_OPTIONS).map((o) => ({ label: o.label, correct: o.isCorrect })),
+  options: q.options.filter((o) => o.label.trim()).slice(0, GAME_MAX_OPTIONS).map((o) => ({ label: o.label, correct: o.points > 0 })),
   explanation: q.explanation ?? "",
 });
 
@@ -348,7 +348,7 @@ export function CompanyGamesTab({ companyId }: { companyId: string }) {
                   </label>
                 )}
                 <button type="button" onClick={downloadQuizCsvTemplate} className="inline-flex items-center gap-1 text-xs font-semibold hover:opacity-70" style={{ color: th.fg3 }}
-                  title="Format : question;reponse_1;…;reponse_5;bonne_reponse;explication">
+                  title="Format : section;description_section;question;type;reponse_1;points_1;…;reponse_6;points_6;explication">
                   <Download className="w-3.5 h-3.5" />Modèle CSV
                 </button>
                 <GhostButton sm Icon={Upload} onClick={() => csvInput.current?.click()}>Importer un CSV</GhostButton>

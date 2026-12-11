@@ -1860,6 +1860,7 @@ export interface Database {
           order_index: number;
           section_title: string | null;
           section_description: string | null;
+          question_type: "single" | "multiple";
         };
         Insert: {
           id?: string;
@@ -1869,6 +1870,7 @@ export interface Database {
           order_index: number;
           section_title?: string | null;
           section_description?: string | null;
+          question_type?: "single" | "multiple";
         };
         Update: Partial<Database["public"]["Tables"]["company_positioning_questions"]["Insert"]>;
         Relationships: never[];
@@ -1879,6 +1881,7 @@ export interface Database {
           question_id: string;
           label: string;
           is_correct: boolean;
+          points: number;
           order_index: number;
         };
         Insert: {
@@ -1886,6 +1889,7 @@ export interface Database {
           question_id: string;
           label: string;
           is_correct?: boolean;
+          points?: number;
           order_index: number;
         };
         Update: Partial<Database["public"]["Tables"]["company_positioning_options"]["Insert"]>;
@@ -1898,6 +1902,8 @@ export interface Database {
           company_id: string;
           student_id: string;
           score: number | null;
+          points: number | null;
+          max_points: number | null;
           answers: unknown[];
           created_at: string;
         };
@@ -1907,6 +1913,8 @@ export interface Database {
           company_id: string;
           student_id: string;
           score: number | null;
+          points?: number | null;
+          max_points?: number | null;
           answers: unknown[];
           created_at?: string;
         };
