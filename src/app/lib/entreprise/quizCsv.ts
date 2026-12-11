@@ -2,7 +2,8 @@
 // ligne par question, ligne d'en-tête facultative :
 //   question;reponse_1;reponse_2;reponse_3;reponse_4;reponse_5;bonne_reponse;explication
 // Réponses vides ignorées (2 minimum). bonne_reponse : numéro (1-5), lettre
-// (A-E) ou texte exact d'une des réponses.
+// (A-E) ou texte exact d'une des réponses ; vide : question sans bonne
+// réponse (auto-évaluation, hors score).
 import type { QuizQuestionDraft } from "@/app/lib/entreprise/companyPositioning";
 
 const HEADER = ["question", "reponse_1", "reponse_2", "reponse_3", "reponse_4", "reponse_5", "bonne_reponse", "explication"];
@@ -79,7 +80,11 @@ export async function parseQuizCsv(file: File): Promise<QuizCsvResult> {
 
     if (!question) { errors.push(`Ligne ${line} : question vide.`); return; }
     if (answers.filter(Boolean).length < 2) { errors.push(`Ligne ${line} : au moins 2 réponses sont nécessaires.`); return; }
-    const correct = resolveCorrect(correctRaw, answers);
+    const correct = correctRaw.trim() ? resolveCorrect(correctRaw, answers) : -1;
+    if (correct === -1) {
+      questions.push({ question, explanation, options: answers.filter(Boolean).map((label) => ({ label, isCorrect: false })) });
+      return;
+    }
     if (correct === null || correct < 0 || correct >= ANSWER_COUNT || !answers[correct]) {
       errors.push(`Ligne ${line} : bonne réponse « ${correctRaw.trim() || "vide"} » invalide (attendu : numéro 1 à 5 d'une réponse renseignée).`);
       return;

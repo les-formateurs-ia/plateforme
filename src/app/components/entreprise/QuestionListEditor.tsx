@@ -53,19 +53,20 @@ export function useQuestionList<T extends object>() {
 }
 
 // En-tête d'une carte question : numéro + monter / descendre / supprimer.
-export function QuestionCardHeader({ index, count, onMove, onRemove, label = "Question" }: {
-  index: number; count: number; onMove: (delta: -1 | 1) => void; onRemove: () => void; label?: ReactNode;
+// n : numéro affiché (par défaut index + 1) ; noun : « la question », « la section »…
+export function QuestionCardHeader({ index, count, onMove, onRemove, label = "Question", n, noun = "la question" }: {
+  index: number; count: number; onMove: (delta: -1 | 1) => void; onRemove: () => void; label?: ReactNode; n?: number; noun?: string;
 }) {
   const th = useTh();
   return (
     <div className="flex items-center justify-between mb-3">
       <span className="flex items-center gap-2 text-[11px] font-black uppercase tracking-widest" style={{ color: th.fg2 }}>
-        <NumberBadge n={index + 1} />{label}
+        <NumberBadge n={n ?? index + 1} />{label}
       </span>
       <div className="flex items-center gap-1.5">
-        <IconAction Icon={ArrowUp} onClick={() => onMove(-1)} disabled={index === 0} title="Monter la question" />
-        <IconAction Icon={ArrowDown} onClick={() => onMove(1)} disabled={index === count - 1} title="Descendre la question" />
-        <IconAction Icon={Trash2} tone="danger" onClick={onRemove} title="Supprimer la question" />
+        <IconAction Icon={ArrowUp} onClick={() => onMove(-1)} disabled={index === 0} title={`Monter ${noun}`} />
+        <IconAction Icon={ArrowDown} onClick={() => onMove(1)} disabled={index === count - 1} title={`Descendre ${noun}`} />
+        <IconAction Icon={Trash2} tone="danger" onClick={onRemove} title={`Supprimer ${noun}`} />
       </div>
     </div>
   );
@@ -74,12 +75,13 @@ export function QuestionCardHeader({ index, count, onMove, onRemove, label = "Qu
 // Barre collée en bas de la fenêtre de dialogue (qui défile) : ajout de
 // question à gauche, action principale à droite. Les marges négatives
 // compensent le padding p-6 de DialogContent pour couvrir toute la largeur.
-export function StickyEditorBar({ onAdd, children }: { onAdd: () => void; children: ReactNode }) {
+// extra : autres boutons d'ajout (« Ajouter une section »…).
+export function StickyEditorBar({ onAdd, extra, children }: { onAdd: () => void; extra?: ReactNode; children: ReactNode }) {
   const th = useTh();
   return (
     <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 flex items-center justify-between gap-3 flex-wrap z-10"
       style={{ background: th.card, borderTop: `1px solid ${th.sep}` }}>
-      <GhostButton Icon={Plus} onClick={onAdd}>Ajouter une question</GhostButton>
+      <div className="flex items-center gap-2 flex-wrap"><GhostButton Icon={Plus} onClick={onAdd}>Ajouter une question</GhostButton>{extra}</div>
       {children}
     </div>
   );

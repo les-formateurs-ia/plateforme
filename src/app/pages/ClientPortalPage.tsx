@@ -890,7 +890,7 @@ function PositioningPanel({ data, stagiaires }: { data: PortalPositioning | null
     <div className="space-y-5">
       {tests.map((test) => {
         const results = new Map(data.resultats.filter((r) => r.testId === test.id).map((r) => [r.traineeId, r]));
-        const scores = [...results.values()].map((r) => r.score);
+        const scores = [...results.values()].map((r) => r.score).filter((v): v is number => v !== null);
         const moyenne = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
         const total = Math.max(stagiaires.length, results.size);
         return (
@@ -914,7 +914,7 @@ function PositioningPanel({ data, stagiaires }: { data: PortalPositioning | null
               <ul className="space-y-2.5">
                 {stagiaires.map((t, i) => {
                   const r = results.get(t.id);
-                  const n = r ? niveau(r.score) : null;
+                  const n = r && r.score !== null ? niveau(r.score) : null;
                   return (
                     <li key={t.id} className="flex items-center gap-3 flex-wrap">
                       <Avatar t={t} index={i} />
@@ -922,7 +922,7 @@ function PositioningPanel({ data, stagiaires }: { data: PortalPositioning | null
                         <p className="text-sm font-semibold truncate" style={{ color: th.fg }}>{t.prenom} {t.nom}</p>
                         <p className="text-[11px] truncate" style={{ color: th.fg3 }}>{r ? `Réalisé le ${dateCourte(r.date)}` : t.fonction ?? "Inscrit(e)"}</p>
                       </div>
-                      {r && n ? (
+                      {r && n && r.score !== null ? (
                         <div className="flex-1 min-w-[160px] flex items-center gap-3">
                           <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: th.navA }}>
                             <div className="h-full rounded-full" style={{ width: `${r.score}%`, background: n.color }} />
@@ -930,6 +930,8 @@ function PositioningPanel({ data, stagiaires }: { data: PortalPositioning | null
                           <span className="text-sm font-black tabular-nums w-12 text-right" style={{ color: th.fg }}>{Math.round(r.score)} %</span>
                           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full w-24 text-center" style={{ background: `${n.color}1f`, color: n.color }}>{n.label}</span>
                         </div>
+                      ) : r ? (
+                        <span className="flex-1 text-xs font-semibold" style={{ color: GREEN }}>Réalisé</span>
                       ) : (
                         <span className="flex-1 text-xs italic" style={{ color: th.fg3 }}>Pas encore réalisé</span>
                       )}

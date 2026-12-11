@@ -69,9 +69,9 @@ function FeaturedQuizTile({ test, Icon, kindLabel, intro, variant, index, onStar
 
         {/* Anneau : nombre de questions avant, score après. */}
         <div className="shrink-0 self-center">
-          <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2" style={{ background: test.done ? (survey ? SUCCESS : `conic-gradient(${SUCCESS} ${test.score ?? 0}%, ${th.inputBg} 0)`) : h.gradient, boxShadow: `0 16px 40px ${h.alpha(0.3)}` }}>
+          <div className="w-40 h-40 sm:w-44 sm:h-44 rounded-full p-2" style={{ background: test.done ? (survey || test.score == null ? SUCCESS : `conic-gradient(${SUCCESS} ${test.score ?? 0}%, ${th.inputBg} 0)`) : h.gradient, boxShadow: `0 16px 40px ${h.alpha(0.3)}` }}>
             <div className="w-full h-full rounded-full flex flex-col items-center justify-center text-center" style={{ background: th.card }}>
-              {test.done && survey ? (
+              {test.done && (survey || test.score == null) ? (
                 <>
                   <Heart className="w-10 h-10 mb-1" style={{ color: SUCCESS, fill: SUCCESS }} />
                   <span className="text-2xl font-black" style={{ color: th.fg, fontFamily: "'Funnel Display',sans-serif" }}>Merci !</span>

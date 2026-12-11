@@ -23,7 +23,17 @@ export interface PositioningTestRow {
 }
 
 export interface QuizOptionDraft { id?: string; label: string; isCorrect: boolean; }
-export interface QuizQuestionDraft { id?: string; question: string; explanation: string; options: QuizOptionDraft[]; }
+// Section ouverte par la question (titre + phrase d'introduction) : les
+// questions suivantes en font partie jusqu'à la section suivante.
+export interface QuizSection { title: string; description: string; }
+export interface QuizQuestionDraft { id?: string; question: string; explanation: string; options: QuizOptionDraft[]; section?: QuizSection | null; }
+
+// Sans bonne réponse cochée, une question est une auto-évaluation : elle
+// n'entre pas dans le score.
+export const isScoredQuestion = (q: { options: { isCorrect: boolean }[] }) => q.options.some((o) => o.isCorrect);
+
+const sectionOf = (q: { section_title: string | null; section_description: string | null }): QuizSection | null =>
+  q.section_title ? { title: q.section_title, description: q.section_description ?? "" } : null;
 
 async function countQuestions(testIds: string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
@@ -78,7 +88,7 @@ export async function renamePositioningTest(testId: string, title: string): Prom
 export async function getPositioningQuestions(testId: string): Promise<QuizQuestionDraft[]> {
   const { data: questionRows, error } = await supabase
     .from("company_positioning_questions")
-    .select("id, question, explanation, order_index")
+    .select("id, question, explanation, order_index, section_title, section_description")
     .eq("test_id", testId)
     .order("order_index");
   if (error) throw error;
@@ -95,6 +105,7 @@ export async function getPositioningQuestions(testId: string): Promise<QuizQuest
     id: q.id,
     question: q.question,
     explanation: q.explanation ?? "",
+    section: sectionOf(q),
     options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, isCorrect: o.is_correct })),
   }));
 }
@@ -118,7 +129,10 @@ export async function savePositioningQuestions(testId: string, questions: QuizQu
 
   for (let qIndex = 0; qIndex < kept.length; qIndex++) {
     const q = kept[qIndex];
-    const fields = { question: q.question.trim(), explanation: q.explanation.trim() || null, order_index: qIndex };
+    const fields = {
+      question: q.question.trim(), explanation: q.explanation.trim() || null, order_index: qIndex,
+      section_title: q.section?.title.trim() || null, section_description: q.section?.title.trim() ? q.section.description.trim() || null : null,
+    };
     let questionId = q.id;
     if (questionId) {
       const { error } = await supabase.from("company_positioning_questions").update(fields).eq("id", questionId);
@@ -185,7 +199,7 @@ export async function listVisiblePositioningTests(companyId: string, studentId: 
     .eq("student_id", studentId)
     .in("test_id", tests.map((t) => t.id));
   if (attemptsError) throw attemptsError;
-  const scoreByTest = new Map<string, number>();
+  const scoreByTest = new Map<string, number | null>();
   for (const a of attempts ?? []) scoreByTest.set(a.test_id, a.score);
 
   return tests.map((t) => ({
@@ -197,6 +211,7 @@ export async function listVisiblePositioningTests(companyId: string, studentId: 
 export interface PositioningQuestionForStudent {
   id: string;
   question: string;
+  section: QuizSection | null;
   options: { id: string; label: string; isCorrect: boolean }[];
 }
 
@@ -209,7 +224,7 @@ export async function getPositioningTestForTaking(testId: string): Promise<{ tit
 
   const { data: questionRows, error } = await supabase
     .from("company_positioning_questions")
-    .select("id, question, order_index")
+    .select("id, question, order_index, section_title, section_description")
     .eq("test_id", testId)
     .order("order_index");
   if (error) throw error;
@@ -225,16 +240,24 @@ export async function getPositioningTestForTaking(testId: string): Promise<{ tit
     title: test.title,
     kind: test.kind,
     questions: (questionRows ?? []).map((q) => ({
-      id: q.id, question: q.question,
+      id: q.id, question: q.question, section: sectionOf(q),
       options: (optionRows ?? []).filter((o) => o.question_id === q.id).map((o) => ({ id: o.id, label: o.label, isCorrect: o.is_correct })),
     })),
   };
 }
 
-export interface PositioningAnswer { questionId: string; selectedOptionId: string; correct: boolean; }
+// scored : false pour une question sans bonne réponse (absent dans les
+// tentatives antérieures : toutes les questions étaient notées).
+export interface PositioningAnswer { questionId: string; selectedOptionId: string; correct: boolean; scored?: boolean; }
 
-export async function submitPositioningAttempt(testId: string, companyId: string, studentId: string, answers: PositioningAnswer[]): Promise<number> {
-  const score = answers.length ? Math.round((answers.filter((a) => a.correct).length / answers.length) * 100) : 0;
+// Score sur les seules questions notées ; null si aucune ne l'est.
+export function positioningScore(answers: PositioningAnswer[]): number | null {
+  const scored = answers.filter((a) => a.scored !== false);
+  return scored.length ? Math.round((scored.filter((a) => a.correct).length / scored.length) * 100) : null;
+}
+
+export async function submitPositioningAttempt(testId: string, companyId: string, studentId: string, answers: PositioningAnswer[]): Promise<number | null> {
+  const score = positioningScore(answers);
   const { error } = await supabase
     .from("company_positioning_attempts")
     .insert({ test_id: testId, company_id: companyId, student_id: studentId, score, answers });
@@ -248,7 +271,7 @@ export interface PositioningAttemptRow {
   id: string;
   testId: string;
   studentId: string;
-  score: number;
+  score: number | null;
   answers: PositioningAnswer[];
   createdAt: string;
 }
@@ -261,7 +284,7 @@ export async function listCompanyPositioningAttempts(companyId: string): Promise
     .order("created_at", { ascending: false });
   if (error) throw error;
   return (data ?? []).map((a) => ({
-    id: a.id, testId: a.test_id, studentId: a.student_id, score: Number(a.score),
+    id: a.id, testId: a.test_id, studentId: a.student_id, score: a.score == null ? null : Number(a.score),
     answers: (a.answers ?? []) as PositioningAnswer[], createdAt: a.created_at,
   }));
 }

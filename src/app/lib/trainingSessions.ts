@@ -399,7 +399,8 @@ export type ClientPortal = {
 
 export type PortalPositioning = {
   tests: { id: string; titre: string; ouvert: boolean; questions: number }[];
-  resultats: { traineeId: string; testId: string; score: number; date: string }[];
+  // score null : test sans question notée (auto-évaluation seulement).
+  resultats: { traineeId: string; testId: string; score: number | null; date: string }[];
 };
 // Rendez-vous vu du client : son résumé (Markdown), jamais le document joint.
 export type PortalMeeting = { id: string; date: string; titre: string; resume: string | null };
@@ -431,7 +432,7 @@ export async function getClientPortal(token: string): Promise<ClientPortal | nul
     signataire: raw.signataire?.nom ? { nom: raw.signataire.nom, qualite: raw.signataire.qualite ?? "" } : null,
     positionnement: raw.positionnement ? {
       tests: raw.positionnement.tests ?? [],
-      resultats: (raw.positionnement.resultats ?? []).map((r) => ({ ...r, score: Number(r.score) })),
+      resultats: (raw.positionnement.resultats ?? []).map((r) => ({ ...r, score: r.score == null ? null : Number(r.score) })),
     } : null,
     // Avant 20261129120000, le résumé arrivait sous le nom notes.
     rendezVous: (raw.rendezVous ?? []).map((m) => ({ id: m.id, date: m.date, titre: m.titre, resume: m.resume ?? (m as { notes?: string | null }).notes ?? null })),

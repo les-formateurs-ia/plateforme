@@ -8,7 +8,7 @@ import {
 import { SATISFACTION_TYPE_LABEL } from "@/app/components/entreprise/CompanySatisfactionTab";
 import { listCompanyEmployees, studentNameMap, type CompanyEmployeeRow } from "@/app/lib/entreprise/companyEmployees";
 import {
-  listPositioningTests, listCompanyPositioningAttempts, deletePositioningAttempt, getPositioningQuestions, QUIZ_KIND_LABEL,
+  listPositioningTests, listCompanyPositioningAttempts, deletePositioningAttempt, getPositioningQuestions, isScoredQuestion, QUIZ_KIND_LABEL,
   type PositioningTestRow, type PositioningAttemptRow, type QuizQuestionDraft,
 } from "@/app/lib/entreprise/companyPositioning";
 import {
@@ -28,7 +28,10 @@ const QUIZ_STYLE: Record<PositioningTestRow["kind"], { hue: Hue; Icon: LucideIco
 };
 const SURVEY_STYLE = { hue: "peach" as Hue, Icon: Star };
 const scoreColor = (score: number) => (score >= 70 ? GOOD : score >= 40 ? MID : LOW);
-const average = (values: number[]) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null);
+const average = (values: (number | null)[]) => {
+  const xs = values.filter((v): v is number => v !== null);
+  return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+};
 const formatDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 
 // CSV au format Excel français : séparateur ";" et BOM UTF-8 pour les accents.
@@ -199,12 +202,12 @@ export function CompanyResultsTab({ companyId }: { companyId: string }) {
       downloadCsv(quiz.title, [
         ["Collaborateur", "Date", "Score (%)", ...qs.map((q, i) => `Q${i + 1}. ${q.question}`)],
         ...rows.map((a) => [
-          nameOf(a.studentId), formatDate(a.createdAt), a.score,
+          nameOf(a.studentId), formatDate(a.createdAt), a.score ?? "",
           ...qs.map((q) => {
             const ans = a.answers.find((x) => x.questionId === q.id);
             if (!ans) return "";
             const label = q.options.find((o) => o.id === ans.selectedOptionId)?.label ?? "";
-            return `${ans.correct ? "✓" : "✗"} ${label}`.trim();
+            return ans.scored === false ? label : `${ans.correct ? "✓" : "✗"} ${label}`.trim();
           }),
         ]),
       ]);
@@ -263,8 +266,8 @@ export function CompanyResultsTab({ companyId }: { companyId: string }) {
                       {quizzes.map((q) => {
                         const score = scoreFor(q.id, e.profileId!);
                         return (
-                          <td key={q.id} className="px-3 py-2.5 text-center tabular-nums font-semibold" style={{ color: score === undefined ? th.fg3 : scoreColor(score) }}>
-                            {score === undefined ? "—" : `${Math.round(score)}%`}
+                          <td key={q.id} className="px-3 py-2.5 text-center tabular-nums font-semibold" style={{ color: score == null ? (score === null ? th.fg2 : th.fg3) : scoreColor(score) }}>
+                            {score === undefined ? "—" : score === null ? "Fait" : `${Math.round(score)}%`}
                           </td>
                         );
                       })}
@@ -296,7 +299,7 @@ export function CompanyResultsTab({ companyId }: { companyId: string }) {
         {!quizzes.length && <EmptyState Icon={ClipboardList} hue="blue" title="Aucun quiz créé pour l'instant" />}
         {quizzes.map((quiz, quizIndex) => {
           const rows = attempts.filter((a) => a.testId === quiz.id).sort(byName);
-          const scores = rows.map((a) => a.score);
+          const scores = rows.map((a) => a.score).filter((v): v is number => v !== null);
           const avg = average(scores);
           const qs = quizQuestions[quiz.id];
           return (
@@ -307,9 +310,11 @@ export function CompanyResultsTab({ companyId }: { companyId: string }) {
                 <>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Réponses" value={`${rows.length}/${activeStudents.length}`} />
-                    <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Moyenne" value={`${avg}%`} color={scoreColor(avg!)} />
-                    <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Minimum" value={`${Math.round(Math.min(...scores))}%`} />
-                    <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Maximum" value={`${Math.round(Math.max(...scores))}%`} />
+                    {avg !== null && <>
+                      <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Moyenne" value={`${avg}%`} color={scoreColor(avg)} />
+                      <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Minimum" value={`${Math.round(Math.min(...scores))}%`} />
+                      <StatTile hue={QUIZ_STYLE[quiz.kind].hue} label="Maximum" value={`${Math.round(Math.max(...scores))}%`} />
+                    </>}
                   </div>
                   <div>
                     <KitHeading hue={QUIZ_STYLE[quiz.kind].hue}>Scores</KitHeading>
@@ -318,19 +323,39 @@ export function CompanyResultsTab({ companyId }: { companyId: string }) {
                         <div key={a.id} className="flex items-center gap-3 text-sm rounded-xl px-3 py-2" style={{ background: th.inputBg }}>
                           <span className="flex-1 min-w-0 truncate" style={{ color: th.fg }}>{nameOf(a.studentId)}</span>
                           <span className="text-xs shrink-0" style={{ color: th.fg3 }}>{formatDate(a.createdAt)}</span>
-                          <span className="w-12 text-right font-black tabular-nums shrink-0" style={{ color: scoreColor(a.score) }}>{Math.round(a.score)}%</span>
+                          <span className="w-12 text-right font-black tabular-nums shrink-0" style={{ color: a.score === null ? th.fg2 : scoreColor(a.score) }}>{a.score === null ? "Fait" : `${Math.round(a.score)}%`}</span>
                           <ResetButton onClick={() => void resetAttempt(a)} title="Effacer ce résultat (permet de repasser le quiz)" />
                         </div>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <KitHeading hue={QUIZ_STYLE[quiz.kind].hue}>Taux de bonnes réponses par question</KitHeading>
+                    <KitHeading hue={QUIZ_STYLE[quiz.kind].hue}>Réponses par question</KitHeading>
                     {!qs ? <Loading /> : (
                       <div className="space-y-3">
                         {qs.map((q, i) => {
-                          const answered = rows.map((a) => a.answers.find((x) => x.questionId === q.id)).filter(Boolean);
-                          return <Bar key={q.id} hue={QUIZ_STYLE[quiz.kind].hue} label={`${i + 1}. ${q.question}`} count={answered.filter((x) => x!.correct).length} total={answered.length} />;
+                          const answered = rows.map((a) => a.answers.find((x) => x.questionId === q.id)).filter((x) => !!x);
+                          const section = q.section && (
+                            <p className={`text-xs font-black uppercase tracking-widest ${i ? "pt-3" : ""}`} style={{ color: th.fg2 }}>{q.section.title}</p>
+                          );
+                          // Question notée : taux de bonnes réponses ; sans bonne réponse : répartition des choix.
+                          if (isScoredQuestion(q)) return (
+                            <div key={q.id} className="space-y-3">{section}
+                              <Bar hue={QUIZ_STYLE[quiz.kind].hue} label={`${i + 1}. ${q.question} · bonnes réponses`} count={answered.filter((x) => x.correct).length} total={answered.length} />
+                            </div>
+                          );
+                          return (
+                            <div key={q.id} className="space-y-3">{section}
+                              <SubCard hue={QUIZ_STYLE[quiz.kind].hue}>
+                                <p className="text-sm font-semibold mb-2" style={{ color: th.fg }}>{i + 1}. {q.question} <span className="text-xs font-normal" style={{ color: th.fg3 }}>· non notée</span></p>
+                                <div className="space-y-2">
+                                  {q.options.map((o) => (
+                                    <Bar key={o.id ?? o.label} hue={QUIZ_STYLE[quiz.kind].hue} label={o.label} count={answered.filter((x) => x.selectedOptionId === o.id).length} total={answered.length} />
+                                  ))}
+                                </div>
+                              </SubCard>
+                            </div>
+                          );
                         })}
                       </div>
                     )}

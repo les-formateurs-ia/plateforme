@@ -11,11 +11,13 @@ import { GhostButton, HueButton, ProgressBar, useHue } from "@/app/components/en
 import { NeuralField, type NeuralFieldHandle } from "@/app/components/particles/NeuralField";
 import { burst, sparkLine } from "@/app/lib/particles/burst";
 
-export function QuestionStepper({ index, total, answered, onJump, question, suffix, hint, canNext, submitting, submitLabel, onSubmit, children }: {
+export function QuestionStepper({ index, total, answered, onJump, question, suffix, hint, section, canNext, submitting, submitLabel, onSubmit, children }: {
   index: number; total: number;
   // answered[i] : la question i a une réponse (pastille pleine, et on peut y revenir).
   answered: boolean[]; onJump: (i: number) => void;
   question: ReactNode; suffix?: ReactNode; hint?: ReactNode;
+  // Section en cours (titre + phrase d'introduction), au-dessus de la question.
+  section?: { label: string; title: string; description: string } | null;
   // Suivant / Valider actif : la question courante est répondue (ou facultative).
   canNext: boolean; submitting: boolean; submitLabel: string; onSubmit: () => void;
   children: ReactNode;
@@ -91,6 +93,13 @@ export function QuestionStepper({ index, total, answered, onJump, question, suff
         {/* Question courante (key : rejoue l'animation à chaque question) */}
         <div key={index} className="fade-up flex-1 flex flex-col gap-6">
           <div>
+            {section && (
+              <div className="mb-5 pl-4" style={{ borderLeft: `3px solid ${h.text}` }}>
+                <p className="text-[11px] font-black uppercase tracking-widest" style={{ color: th.fg3 }}>{section.label}</p>
+                <p className="text-lg font-black leading-tight mt-0.5" style={{ color: th.fg }}>{section.title}</p>
+                {section.description && <p className="text-sm mt-1 max-w-3xl" style={{ color: th.fg2 }}>{section.description}</p>}
+              </div>
+            )}
             <h2 className="text-2xl sm:text-3xl lg:text-[2.1rem] font-black leading-tight max-w-4xl" style={{ color: th.fg }}>
               {question}{suffix}
             </h2>

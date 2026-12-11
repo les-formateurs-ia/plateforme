@@ -1858,6 +1858,8 @@ export interface Database {
           question: string;
           explanation: string | null;
           order_index: number;
+          section_title: string | null;
+          section_description: string | null;
         };
         Insert: {
           id?: string;
@@ -1865,6 +1867,8 @@ export interface Database {
           question: string;
           explanation?: string | null;
           order_index: number;
+          section_title?: string | null;
+          section_description?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["company_positioning_questions"]["Insert"]>;
         Relationships: never[];
@@ -1893,7 +1897,7 @@ export interface Database {
           test_id: string;
           company_id: string;
           student_id: string;
-          score: number;
+          score: number | null;
           answers: unknown[];
           created_at: string;
         };
@@ -1902,7 +1906,7 @@ export interface Database {
           test_id: string;
           company_id: string;
           student_id: string;
-          score: number;
+          score: number | null;
           answers: unknown[];
           created_at?: string;
         };
