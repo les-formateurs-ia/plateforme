@@ -253,7 +253,7 @@ export interface Database {
           trainee_id: string | null;
           profile_id: string | null;
           company_id: string | null;
-          kind: "espace-client" | "convocation" | "rappel" | "certificat" | "acces-elearning" | "invitation-entreprise";
+          kind: "espace-client" | "convocation" | "rappel" | "certificat" | "acces-elearning" | "acces-plateforme" | "invitation-entreprise";
           subject: string | null;
           recipient: string;
           status: "sent" | "error";
@@ -2271,6 +2271,18 @@ export interface Database {
       sign_attendance: {
         Args: { p_slot_id: string };
         Returns: string;
+      };
+      my_next_training: {
+        Args: Record<string, never>;
+        Returns: { session_id: string; intitule: string | null; date_debut: string; date_fin: string }[];
+      };
+      mark_document_signed_offline: {
+        Args: { p_document_id: string; p_signer_name: string; p_signed_on: string };
+        Returns: string;
+      };
+      unmark_document_signed_offline: {
+        Args: { p_document_id: string };
+        Returns: undefined;
       };
       my_formateur_sessions: {
         Args: { p_session_id?: string };

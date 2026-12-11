@@ -1,5 +1,5 @@
-// E-mails des sessions de formation (convocation, rappel, certificat, espace
-// client), envoyés par l'API Gmail depuis le compte Google de la plateforme.
+// E-mails des sessions de formation (convocation, rappel, certificat, accès
+// plateforme, espace client), envoyés par l'API Gmail depuis le compte Google de la plateforme.
 // Partagé par send-formation-email (envoi à la demande) et
 // formation-email-automations (envois automatiques quotidiens).
 // Chaque envoi est journalisé dans session_emails (date, objet, destinataire).
@@ -208,6 +208,34 @@ export function learnerEmail(kind: Exclude<EmailKind, "espace-client" | "acces-e
       }),
     };
   }
+  if (kind === "acces-plateforme") {
+    // Formation Entreprise : le bouton ouvre l'espace du collaborateur (compte
+    // créé à la première connexion, sans mot de passe). Avant le premier jour,
+    // seul le test de positionnement y est à faire.
+    const avant = s.date_debut > parisToday();
+    return {
+      subject: `Votre accès à la plateforme · ${s.formation.intitule}`,
+      html: layout({
+        frontendUrl,
+        preheader: avant ? "Votre espace formation est ouvert : commencez par le test de positionnement." : "Votre espace formation est ouvert.",
+        eyebrow: "Accès à la plateforme",
+        title: `Bienvenue ${t.prenom} !`,
+        intro: `<p style="margin:0">Votre espace sur la plateforme Les Formateurs IA est prêt pour la formation <strong>${esc(s.formation.intitule)}</strong>.</p>`
+          + (avant
+            ? `<p style="margin:12px 0 0">Avant le premier jour, une seule chose à faire : le <strong>test de positionnement</strong>. Quelques minutes suffisent ; il permet à votre formateur d'adapter la formation à votre niveau. Ce n'est pas une note.</p>`
+            : `<p style="margin:12px 0 0">Vous y retrouverez les supports, les exercices, les quiz et l'émargement de chaque séance.</p>`),
+        blocks: [
+          infoCard([
+            ["Formation", esc(s.formation.intitule)],
+            ["Dates", s.date_debut === s.date_fin ? esc(dateFr(s.date_debut)) : `Du ${esc(dateFr(s.date_debut))}<br>au ${esc(dateFr(s.date_fin))}`],
+            ["Votre identifiant", esc(t.email)],
+          ]),
+        ],
+        cta: { label: avant ? "Passer mon test de positionnement" : "Accéder à mon espace formation", url: espace },
+        note: "Ce bouton vous connecte directement à votre espace, sans mot de passe : gardez cet e-mail pour y revenir. Une question ou un besoin d'aménagement (handicap) ? Répondez simplement à cet e-mail.",
+      }),
+    };
+  }
   if (kind === "rappel") {
     const demain = slots.filter((x) => x.slot_date > new Date().toISOString().slice(0, 10)).slice(0, 2);
     return {
@@ -338,7 +366,9 @@ export async function buildRecipients(db: Db, p: {
 
   return ((trainees ?? []) as TraineeRow[]).map((t) => {
     const hasCert = (docs ?? []).some((d: { template_id: string; trainee_id: string | null }) => d.template_id === "certificat-realisation" && d.trainee_id === t.id);
-    const reason = !t.email ? "Pas d'e-mail." : p.kind === "certificat" && !hasCert ? "Certificat individuel pas encore émis." : null;
+    // Sans entreprise rattachée, le lien d'accès ne crée pas de compte.
+    const reason = !t.email ? "Pas d'e-mail." : p.kind === "certificat" && !hasCert ? "Certificat individuel pas encore émis."
+      : p.kind === "acces-plateforme" && !s.company_id && !t.profile_id ? "Pas de compte élève : rattachez la formation à une entreprise." : null;
     const mail = learnerEmail(p.kind as Exclude<EmailKind, "espace-client" | "acces-elearning">, s, t, (slots ?? []) as SlotRow[], p.frontendUrl);
     return { key: t.id, traineeId: t.id, profileId: t.profile_id, name: `${t.prenom} ${t.nom}`, email: t.email, eligible: !reason, reason, ...mail };
   });

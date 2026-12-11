@@ -9,7 +9,7 @@ import { CORS_HEADERS, getCallerRole, jsonResponse } from "../_shared/podcast-ut
 import { GOOGLE_SCOPES, getPlatformGoogleAccount } from "../_shared/google-platform.ts";
 import { buildRecipients, sendFormationEmails, type EmailKind } from "../_shared/formation-email.ts";
 
-const KINDS: EmailKind[] = ["espace-client", "convocation", "rappel", "certificat", "acces-elearning"];
+const KINDS: EmailKind[] = ["espace-client", "convocation", "rappel", "certificat", "acces-elearning", "acces-plateforme"];
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });

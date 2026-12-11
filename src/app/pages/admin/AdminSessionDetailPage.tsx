@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { openDocument } from "@/app/lib/documents/openDocument";
-import { ArrowLeft, ArrowRight, Building2, Calendar, Check, ChevronLeft, Copy, ExternalLink, Eye, Globe, GraduationCap, Lock, Mail, MapPin, PenLine, Plus, Sparkles, Trash2, UserCheck, Users, Video } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, Calendar, Check, ChevronLeft, Copy, ExternalLink, Eye, FileSignature, Globe, GraduationCap, Lock, Mail, MapPin, PenLine, Plus, Sparkles, Trash2, Undo2, UserCheck, Users, Video } from "lucide-react";
 import logoSvg from "@/imports/logo-les-formateurs-ia.svg?raw";
 import { useTh } from "@/app/theme/theme";
 import { GCard } from "@/app/components/common/GCard";
@@ -16,15 +16,16 @@ import type { ProgrammeImport } from "@/app/lib/documents/programmeImport";
 import { ActionButtons, GREEN, JourneyHero } from "@/app/components/sessions/JourneyView";
 import { computeJourney, type JourneyAction, type JourneyStep } from "@/app/lib/documents/journey";
 import { countTodos, DOCUMENT_TEMPLATES, renderTemplate } from "@/app/lib/documents/catalog";
-import { creneauDuree, dateLongueFr, FINANCEMENT_LABELS, heureFr, heures, MODALITE_LABELS, periodeFr, withSignatureProof } from "@/app/lib/documents/render";
+import { creneauDuree, dateLongueFr, FINANCEMENT_LABELS, heureFr, heures, isOfflineSignature, MODALITE_LABELS, periodeFr, withSignatureProof } from "@/app/lib/documents/render";
 import type { DocumentContext } from "@/app/lib/documents/types";
 import {
   addProgrammeVersion, addSlot, addTrainee, assignSessionFormateur, buildDocumentContext, clientPortalUrl, deleteDocument, deleteSession, deleteSlot, deleteTrainee, findProfileIdByEmail,
   createCompanyAccess, getDocumentHtml, getSessionActivity, getSessionBundle, importCompanyEmployees, isSlotOpen, issueDocument, listSessionEmails,
-  setAutoEmails, signAttendanceAsTrainer, updateSession, updateTraineeResult, STATUT_COMMERCIAL_LABELS,
+  markDocumentSignedOffline, setAutoEmails, signAttendanceAsTrainer, unmarkDocumentSignedOffline, updateSession, updateTraineeResult, STATUT_COMMERCIAL_LABELS,
   type ActivityRow, type EmailKind, type SessionBundle, type SessionDocument, type SessionEmail, type TrainingSession,
 } from "@/app/lib/trainingSessions";
 import { VSwitch } from "@/app/components/common/VSwitch";
+import { Dialog, DialogContent, DialogTitle } from "@/app/components/ui/dialog";
 import { EmailComposer } from "@/app/components/sessions/EmailComposer";
 import { EmailHistoryList } from "@/app/components/sessions/EmailHistory";
 import { ImpactSurveysCard } from "@/app/components/sessions/ImpactSurveysCard";
@@ -55,6 +56,10 @@ function canonical(v: unknown): unknown {
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 const dateHeure = (iso: string) => new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris" }).format(new Date(iso));
+const dateCourte = (iso: string) => new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeZone: "Europe/Paris" }).format(new Date(iso));
+// Une signature hors plateforme n'a qu'une date (l'heure enregistrée est fictive).
+const signedOn = (doc: SessionDocument) => (isOfflineSignature(doc.signed_user_agent) ? dateCourte(doc.signed_at!) : dateHeure(doc.signed_at!));
+const parisToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
 
 // Le client reçoit un seul lien : son espace formation, où il retrouve et
 // signe tous ses documents, pendant et après la formation.
@@ -96,6 +101,9 @@ type DocKit = {
   open: (doc: SessionDocument) => void;
   remove: (doc: SessionDocument) => void;
   share: (doc: SessionDocument) => void;
+  // Signature obtenue hors de l'espace client (papier, scan…).
+  markSigned: (doc: SessionDocument) => void;
+  unmarkSigned: (doc: SessionDocument) => void;
 };
 
 const PHASES: { id: string; titre: string; emoji: string; ids: string[] }[] = [
@@ -123,6 +131,8 @@ export function AdminSessionDetailPage() {
   const [selected, setSelected] = useState<string | null>(null);
   // Envoi d'e-mail en cours de confirmation (fenêtre d'aperçu).
   const [composer, setComposer] = useState<{ kind: EmailKind; aSigner?: string } | null>(null);
+  // Document dont on déclare la signature hors plateforme.
+  const [offlineDoc, setOfflineDoc] = useState<SessionDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -243,6 +253,12 @@ export function AdminSessionDetailPage() {
     }) : html)),
     remove: (doc) => { if (confirm(`Supprimer « ${doc.title} » ?`)) void run(() => deleteDocument(doc.id), "Document supprimé."); },
     share: (doc) => openPortalEmail(doc.title.split(" · ")[0]),
+    markSigned: setOfflineDoc,
+    unmarkSigned: (doc) => {
+      if (confirm(`Annuler la signature hors plateforme de « ${doc.title.split(" · ")[0]} » ? Le document redevient « à signer ».`)) {
+        void run(() => unmarkDocumentSignedOffline(doc.id), "Signature annulée.");
+      }
+    },
   };
 
   const onAction = (step: JourneyStep) => (a: JourneyAction) => {
@@ -484,6 +500,13 @@ export function AdminSessionDetailPage() {
         </aside>
       </div>
 
+      <OfflineSignDialog doc={offlineDoc} busy={busy} onClose={() => setOfflineDoc(null)}
+        defaultSigner={bundle.session.client.representant ? `${bundle.session.client.representant.nom}${bundle.session.client.representant.qualite ? `, ${bundle.session.client.representant.qualite}` : ""}` : bundle.session.client.nom}
+        onConfirm={(signer, date) => void run(async () => {
+          await markDocumentSignedOffline(offlineDoc!.id, signer, date);
+          setOfflineDoc(null);
+        }, "Document indiqué comme signé.")} />
+
       <EmailComposer sessionId={bundle.session.id} kind={composer?.kind ?? null} onClose={() => setComposer(null)}
         onSent={() => void reload()} onFallback={() => { copyPortalLink(bundle); mailPortalLink(bundle, composer?.aSigner); }} />
 
@@ -509,7 +532,7 @@ function DocLines({ kit, ids }: { kit: DocKit; ids: string[] }) {
       {templates.map((t) => {
         const latest = kit.documents.find((d) => d.template_id === t.id);
         const status = !latest ? "Pas encore émis"
-          : latest.signed_at ? `Signé par ${latest.signer_name ?? "le client"} le ${dateHeure(latest.signed_at)}`
+          : latest.signed_at ? `Signé${isOfflineSignature(latest.signed_user_agent) ? " hors plateforme" : ""} par ${latest.signer_name ?? "le client"} le ${signedOn(latest)}`
             : latest.requires_signature ? `Envoyé le ${dateHeure(latest.issued_at)}, en attente de signature` : `Émis le ${dateHeure(latest.issued_at)}`;
         return (
           <div key={t.id} className="flex items-center gap-3 flex-wrap rounded-[4px] px-3 py-2.5" style={{ background: th.navA }}>
@@ -532,6 +555,36 @@ function DocLines({ kit, ids }: { kit: DocKit; ids: string[] }) {
   );
 }
 
+// Signature obtenue hors de l'espace client (devis signé sur papier, renvoyé
+// scanné…) : l'administrateur l'indique, avec le signataire et la date.
+function OfflineSignDialog({ doc, defaultSigner, busy, onClose, onConfirm }: {
+  doc: SessionDocument | null; defaultSigner: string; busy: boolean; onClose: () => void; onConfirm: (signer: string, date: string) => void;
+}) {
+  const th = useTh();
+  const [signer, setSigner] = useState("");
+  const [date, setDate] = useState("");
+  useEffect(() => { if (doc) { setSigner(defaultSigner); setDate(parisToday()); } }, [doc]);
+  const valid = signer.trim().length > 0 && !!date && date <= parisToday();
+  return (
+    <Dialog open={!!doc} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogTitle className="flex items-center gap-2 text-lg font-black"><FileSignature className="w-5 h-5" />Signé hors plateforme</DialogTitle>
+        <p className="text-sm" style={{ color: th.fg2 }}>
+          « {doc?.title.split(" · ")[0]} » a été signé par le client en dehors de son espace (papier, scan, autre outil). Conservez l'exemplaire signé : il reste le justificatif.
+        </p>
+        <div className="space-y-3">
+          <Field label="Signataire" hint="Prénom NOM, fonction"><TextInput value={signer} onChange={setSigner} /></Field>
+          <Field label="Date de signature"><TextInput type="date" value={date} onChange={setDate} /></Field>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <VBtn sm onClick={onClose} disabled={busy}>Annuler</VBtn>
+          <ShimBtn sm disabled={busy || !valid} onClick={() => onConfirm(signer.trim(), date)}><Check className="w-4 h-4" />Indiquer comme signé</ShimBtn>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function IconBtn({ title, onClick, children, danger, disabled }: { title: string; onClick: () => void; children: ReactNode; danger?: boolean; disabled?: boolean }) {
   const th = useTh();
   return (
@@ -550,6 +603,8 @@ function DocButtons({ kit, templateId, doc }: { kit: DocKit; templateId: string;
       <IconBtn title="Aperçu" onClick={() => openHtml(renderTemplate(template, kit.ctx, logoSvg))}><Eye className="w-4 h-4" /></IconBtn>
       {doc && <IconBtn title="Ouvrir le document émis (PDF)" onClick={() => kit.open(doc)}><ExternalLink className="w-4 h-4" /></IconBtn>}
       {doc?.requires_signature && !doc.signed_at && <IconBtn title="Envoyer au client pour signature (espace client)" onClick={() => kit.share(doc)}><Mail className="w-4 h-4" /></IconBtn>}
+      {doc?.requires_signature && !doc.signed_at && <IconBtn title="Signé par le client hors plateforme (papier, scan…)" onClick={() => kit.markSigned(doc)} disabled={kit.busy}><FileSignature className="w-4 h-4" /></IconBtn>}
+      {doc?.signed_at && isOfflineSignature(doc.signed_user_agent) && <IconBtn title="Annuler la signature hors plateforme" onClick={() => kit.unmarkSigned(doc)} disabled={kit.busy}><Undo2 className="w-4 h-4" /></IconBtn>}
       {!doc?.signed_at && (
         <button type="button" disabled={kit.busy} onClick={() => kit.issue([templateId])}
           className="ml-1 text-xs font-bold px-3 py-1.5 rounded-[2px] hover:opacity-70 disabled:opacity-40" style={{ border: `1px solid ${th.ink}`, color: th.fg }}>
@@ -574,7 +629,7 @@ function DocumentsArchive({ kit }: { kit: DocKit }) {
           <span className="w-2 h-2 rounded-full shrink-0" style={{ background: d.requires_signature && !d.signed_at ? th.danger : GREEN }} />
           <button type="button" onClick={() => kit.open(d)} className="flex-1 min-w-0 text-left hover:opacity-70">
             <p className="text-xs font-semibold truncate" style={{ color: th.fg }}>{d.title.split(" · ")[0]}</p>
-            <p className="text-[11px]" style={{ color: th.fg3 }}>{d.signed_at ? `Signé le ${dateHeure(d.signed_at)}` : d.requires_signature ? "À signer" : dateHeure(d.issued_at)}</p>
+            <p className="text-[11px]" style={{ color: th.fg3 }}>{d.signed_at ? `Signé${isOfflineSignature(d.signed_user_agent) ? " hors plateforme" : ""} le ${signedOn(d)}` : d.requires_signature ? "À signer" : dateHeure(d.issued_at)}</p>
           </button>
           {!d.signed_at && <IconBtn title="Supprimer" danger onClick={() => kit.remove(d)} disabled={kit.busy}><Trash2 className="w-3.5 h-3.5" /></IconBtn>}
         </div>
@@ -850,7 +905,8 @@ function EmailsCard({ bundle, busy, onCompose }: { bundle: SessionBundle; busy: 
 
   const elearning = bundle.session.financement === "cpf" || bundle.session.financement === "particulier";
   const actions: { kind: EmailKind; label: string; hint: string }[] = [
-    ...(elearning ? [{ kind: "acces-elearning" as const, label: "Accès e-learning", hint: "Création de compte" }] : []),
+    ...(elearning ? [{ kind: "acces-elearning" as const, label: "Accès e-learning", hint: "Création de compte" }]
+      : [{ kind: "acces-plateforme" as const, label: "Accès plateforme", hint: "Lien vers leur espace" }]),
     { kind: "convocation", label: "Convocations", hint: "Aux stagiaires" },
     { kind: "rappel", label: "Rappel", hint: "Aux stagiaires" },
     { kind: "certificat", label: "Certificats", hint: "Aux stagiaires" },

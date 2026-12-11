@@ -20,6 +20,8 @@ import { AttendanceCard } from "@/app/components/entreprise/AttendanceCard";
 import { MyTrainingDocuments } from "@/app/components/entreprise/MyTrainingDocuments";
 import { listMyCompanyUploads, uploadCompanyStudentFile, type CompanyStudentUploadRow } from "@/app/lib/entreprise/companyStudentUploads";
 import { StudentGames, LiveGameBanner, useCompanyGameSessions, gamePlayPath } from "@/app/components/entreprise/StudentGames";
+import { getMyNextTraining, type MyNextTraining } from "@/app/lib/trainingSessions";
+import { dateLongueFr } from "@/app/lib/documents/render";
 
 interface CompanyStudentHomeProps {
   companyId: string;
@@ -44,6 +46,9 @@ const SECTION_META: Record<SectionId, { label: string; desc: string; Icon: Lucid
   uploads: { label: "Espace de dépôt", desc: "Envoie tes productions à ton formateur.", Icon: Upload, hue: "violet" },
 };
 
+const parisToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date());
+const daysUntil = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${parisToday()}T00:00:00Z`)) / 86_400_000);
+
 const plural = (n: number, word: string, pluralWord = `${word}s`) => `${n} ${n > 1 ? pluralWord : word}`;
 
 // Badge d'une rubrique à faire (quiz, questionnaires) : nombre restant, ou terminé.
@@ -56,7 +61,7 @@ function todoBadge(items: { done: boolean }[]): TileBadge {
 export function CompanyStudentHome({ companyId, studentId, preview = false }: CompanyStudentHomeProps) {
   const th = useTh();
   const navigate = useNavigate();
-  const { section, open, close } = useSectionParam(SECTION_IDS);
+  const { section: requested, open, close } = useSectionParam(SECTION_IDS);
   const { profile } = useProfile();
   const firstName = profile.name.split(" ")[0] || "";
 
@@ -70,12 +75,18 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
   const [myUploads, setMyUploads] = useState<CompanyStudentUploadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [training, setTraining] = useState<MyNextTraining | null>(null);
   const { live: liveGames } = useCompanyGameSessions(companyId);
+  // Avant le premier jour de sa formation, le collaborateur n'a que le test
+  // de positionnement à faire : le reste apparaît grisé, et ne s'ouvre pas.
+  // (Aperçu formateur : tout reste visible.)
+  const beforeStart = !preview && !!training && training.dateDebut > parisToday();
+  const section = beforeStart && requested !== "positioning" ? null : requested;
 
   const load = async () => {
     setLoading(true);
     try {
-      const [company, pos, val, fls, exs, sat, cats, mine] = await Promise.all([
+      const [company, pos, val, fls, exs, sat, cats, mine, next] = await Promise.all([
         getCompany(companyId),
         listVisiblePositioningTests(companyId, studentId, "positioning"),
         listVisiblePositioningTests(companyId, studentId, "validation"),
@@ -84,7 +95,10 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
         listVisibleSatisfactionTests(companyId, studentId),
         listCompanyFileCategories(companyId),
         preview ? Promise.resolve([]) : listMyCompanyUploads(companyId, studentId),
+        // Sans la migration 20261211120000, l'espace reste complet.
+        preview ? Promise.resolve(null) : getMyNextTraining().catch((err) => { console.error(err); return null; }),
       ]);
+      setTraining(next);
       setCompanyName(company?.name ?? null);
       setPositioning(pos);
       setValidation(val);
@@ -221,6 +235,77 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
     { n: "02", title: "Pendant", desc: "Les supports, la pratique, les jeux, tes productions.", ids: ["files", "html", "games", "uploads"] },
     { n: "03", title: "Après", desc: "Valide tes acquis et donne ton avis.", ids: ["validation", "satisfaction"] },
   ];
+
+  if (beforeStart && training) {
+    const days = daysUntil(training.dateDebut);
+    const pending = positioning.filter((t) => !t.done).length;
+    const posMeta = SECTION_META.positioning;
+    return (
+      <div data-morph-scope="" className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">
+        {liveGames.map((g) => <LiveGameBanner key={g.id} session={g} preview={preview} onJoin={() => navigate(gamePlayPath(g.id))} />)}
+
+        <section className="relative overflow-hidden rounded-[10px] bg-black text-white fade-up" style={{ border: th.isDark ? `1px solid ${th.sep}` : undefined }}>
+          <NeuralField dark density={3.6} band={0.9} />
+          <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(90deg,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.6) 45%,rgba(0,0,0,0.05) 80%)" }} />
+          <div className="relative grid gap-8 p-6 sm:p-9 lg:p-11 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+            <div className="max-w-2xl">
+              <p className="eyebrow text-white/60">Espace entreprise{companyName ? ` · ${companyName}` : ""}</p>
+              <h1 className="mt-4 text-[2rem] sm:text-[2.7rem] font-extrabold leading-[1.02] tracking-[-0.035em]">{loading ? "Chargement…" : `Bonjour ${firstName}`}</h1>
+              <p className="mt-4 text-base text-white/65 leading-relaxed">
+                Ta formation <span className="text-white/90 font-semibold">{training.intitule}</span> commence le {dateLongueFr(training.dateDebut)}.{" "}
+                {loading ? "" : !positioning.length ? "Ton formateur publiera bientôt ton test de positionnement."
+                  : pending ? "D'ici là, une seule chose à faire : ton test de positionnement." : "Ton test de positionnement est fait : tout est prêt, à bientôt !"}
+              </p>
+            </div>
+            <div className="lg:text-right">
+              <p className="text-[3.2rem] sm:text-[4rem] leading-none font-extrabold tracking-[-0.04em] tabular-nums">J-{days}</p>
+              <p className="mt-2 text-sm text-white/60">avant le premier jour</p>
+            </div>
+          </div>
+        </section>
+
+        {loading ? <Loading /> : (
+          <>
+            <section aria-labelledby="before-title" className="space-y-4">
+              <SectionHead id="before-title" eyebrow="01 · Avant la formation" title="Ton test de positionnement" />
+              <HueProvider hue={posMeta.hue}>
+                <FeaturedQuizzes tests={positioning} Icon={posMeta.Icon} kindLabel="Test de positionnement" onStart={(id) => navigate(`/entreprise/positioning/${id}`)}
+                  intro="Avant de commencer la formation, fais le point sur ton niveau. Réponds sincèrement : ce test sert à adapter la formation, pas à te noter."
+                  emptyHint="Ton formateur publiera ici ton test de positionnement." />
+              </HueProvider>
+            </section>
+
+            {/* La suite, grisée jusqu'au premier jour. */}
+            <section aria-labelledby="later-title" aria-disabled="true">
+              <SectionHead id="later-title" eyebrow="La suite" title={`Disponible à partir du ${dateLongueFr(training.dateDebut)}`} />
+              <ol className="grid gap-8 lg:gap-6 lg:grid-cols-2 opacity-50 grayscale pointer-events-none select-none">
+                {PHASES.slice(1).map((phase, pi) => (
+                  <li key={phase.n}>
+                    <div className="flex items-center gap-3 pb-4 mb-4" style={{ borderBottom: `1px solid ${th.sep}` }}>
+                      <span className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black tabular-nums" style={{ background: th.navA, color: th.fg3 }}>{phase.n}</span>
+                      <span>
+                        <span className="block text-lg font-black leading-tight" style={{ color: th.fg }}>{phase.title}</span>
+                        <span className="block text-sm" style={{ color: th.fg2 }}>{phase.desc}</span>
+                      </span>
+                    </div>
+                    <div className="space-y-2.5">
+                      {phase.ids.map((id, i) => {
+                        const meta = SECTION_META[id];
+                        return <SectionRow key={id} index={pi * 4 + i} label={meta.label} desc={meta.desc} Icon={meta.Icon} hue={meta.hue}
+                          badge={{ label: phase.n === "02" ? "Pendant la formation" : "En fin de formation", tone: "muted" }} disabled onClick={() => {}} />;
+                      })}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </>
+        )}
+
+        <MyTrainingDocuments />
+      </div>
+    );
+  }
 
   return (
     <div data-morph-scope="" className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">

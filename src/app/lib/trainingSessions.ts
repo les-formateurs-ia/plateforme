@@ -240,6 +240,16 @@ export async function listMyAttendanceSlots(): Promise<MyAttendanceSlot[]> {
   }));
 }
 
+// Formation à venir ou en cours de l'apprenant connecté (null : aucune).
+export type MyNextTraining = { sessionId: string; intitule: string; dateDebut: string; dateFin: string };
+
+export async function getMyNextTraining(): Promise<MyNextTraining | null> {
+  const { data, error } = await supabase.rpc("my_next_training");
+  if (error) throw error;
+  const r = data?.[0];
+  return r ? { sessionId: r.session_id, intitule: r.intitule ?? "Formation", dateDebut: r.date_debut, dateFin: r.date_fin } : null;
+}
+
 export async function signMyAttendance(slotId: string): Promise<string> {
   const { data, error } = await supabase.rpc("sign_attendance", { p_slot_id: slotId });
   if (error) throw error;
@@ -312,6 +322,18 @@ export async function getDocumentHtml(id: string): Promise<string> {
   const { data, error } = await supabase.from("session_documents").select("html").eq("id", id).single();
   if (error) throw error;
   return data.html;
+}
+
+// Signature hors plateforme (papier, scan…) déclarée par l'administrateur :
+// signedOn au format AAAA-MM-JJ, jamais dans le futur.
+export async function markDocumentSignedOffline(id: string, signerName: string, signedOn: string): Promise<void> {
+  const { error } = await supabase.rpc("mark_document_signed_offline", { p_document_id: id, p_signer_name: signerName, p_signed_on: signedOn });
+  if (error) throw error;
+}
+
+export async function unmarkDocumentSignedOffline(id: string): Promise<void> {
+  const { error } = await supabase.rpc("unmark_document_signed_offline", { p_document_id: id });
+  if (error) throw error;
 }
 
 export async function deleteDocument(id: string): Promise<void> {
@@ -449,13 +471,13 @@ export async function signClientDocument(token: string, documentId: string): Pro
 
 // ── E-mails (Gmail, fonction send-formation-email) ────────────────────
 
-export type EmailKind = "espace-client" | "convocation" | "rappel" | "certificat" | "acces-elearning";
+export type EmailKind = "espace-client" | "convocation" | "rappel" | "certificat" | "acces-elearning" | "acces-plateforme";
 export type LoggedEmailKind = EmailKind | "invitation-entreprise";
 
 // Nom de chaque e-mail du parcours client, pour les historiques.
 export const EMAIL_HISTORY_LABELS: Record<LoggedEmailKind, string> = {
   convocation: "Convocation", rappel: "Rappel", certificat: "Certificat", "espace-client": "Espace client",
-  "acces-elearning": "Accès e-learning", "invitation-entreprise": "Invitation espace Entreprise",
+  "acces-elearning": "Accès e-learning", "acces-plateforme": "Accès plateforme", "invitation-entreprise": "Invitation espace Entreprise",
 };
 export type EmailResult = { sent: string[]; skipped: { email: string; reason: string }[]; errors: { email: string; message: string }[] };
 export type SessionEmail = Database["public"]["Tables"]["session_emails"]["Row"];

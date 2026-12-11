@@ -135,9 +135,10 @@ export function signatures(parts: { titre: string; nom: string; mention?: string
 }
 
 // Remplit toutes les cases d'un rôle avec la mention de signature électronique.
-export function stampSignature(html: string, role: SignatureRole, nom: string, signeLe: string): string {
-  const quand = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }).format(new Date(signeLe));
-  const stamp = `<div class="sign-box signed" data-sign="${role}"><span class="sig-name">${esc(nom)}</span><span class="sig-meta">Signé électroniquement le ${esc(quand)}</span></div>`;
+export function stampSignature(html: string, role: SignatureRole, nom: string, signeLe: string, horsPlateforme = false): string {
+  const quand = new Intl.DateTimeFormat("fr-FR", horsPlateforme ? { dateStyle: "long", timeZone: "Europe/Paris" } : { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }).format(new Date(signeLe));
+  const meta = horsPlateforme ? `Signé hors plateforme le ${esc(quand)}` : `Signé électroniquement le ${esc(quand)}`;
+  const stamp = `<div class="sign-box signed" data-sign="${role}"><span class="sig-name">${esc(nom)}</span><span class="sig-meta">${meta}</span></div>`;
   return html.split(`<div class="sign-box" data-sign="${role}"></div>`).join(stamp);
 }
 
@@ -291,9 +292,31 @@ function dateHeureFr(iso: string): string {
   return new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "medium", timeZone: "Europe/Paris" }).format(new Date(iso));
 }
 
+// Signature déclarée par l'administrateur (document signé sur papier,
+// renvoyé scanné…) : marque enregistrée à la place du navigateur
+// (RPC mark_document_signed_offline).
+export const OFFLINE_SIGNATURE = "hors-plateforme";
+export const isOfflineSignature = (navigateur: string | null | undefined) => navigateur === OFFLINE_SIGNATURE;
+
 // Page finale d'un document signé en ligne : qui a signé, quand, depuis
 // quelle adresse, et l'empreinte du document tel qu'il a été présenté.
 export function withSignatureProof(html: string, p: SignatureProof): string {
+  if (isOfflineSignature(p.navigateur)) {
+    const le = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(p.signeLe));
+    const mention = `
+  <section class="page break">
+    <h1>Signature hors plateforme</h1>
+    <p class="subtitle">${esc(p.titre)}</p>
+    <table class="kv">
+      <tr><td>Document émis le</td><td>${esc(dateHeureFr(p.emisLe))}, par ${esc(p.emisPar)} pour l'organisme de formation</td></tr>
+      <tr><td>Signataire</td><td><strong>${esc(p.signataire)}</strong></td></tr>
+      <tr><td>Signé le</td><td><strong>${esc(le)}</strong></td></tr>
+      <tr><td>Empreinte SHA-256 du document</td><td class="small" style="word-break:break-all">${esc(p.sha256)}</td></tr>
+    </table>
+    <p class="small muted">Ce document a été signé par le client en dehors de la plateforme (signature manuscrite ou autre outil). L'organisme de formation a enregistré cette signature ; l'exemplaire signé qu'il conserve fait foi.</p>
+  </section>`;
+    return stampSignature(html, "client", p.signataire, p.signeLe, true).replace("</body>", `${mention}</body>`);
+  }
   const page = `
   <section class="page break">
     <h1>Certificat de signature électronique</h1>
