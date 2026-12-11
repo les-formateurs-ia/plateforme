@@ -2285,8 +2285,12 @@ export interface Database {
         Returns: string;
       };
       my_next_training: {
-        Args: Record<string, never>;
-        Returns: { session_id: string; intitule: string | null; date_debut: string; date_fin: string }[];
+        Args: { p_company_id?: string };
+        Returns: {
+          session_id: string; intitule: string | null; date_debut: string; date_fin: string;
+          duree_heures: number | null; modalite: string | null; lieu: string | null; lien_connexion: string | null; formateur: string | null;
+          premiere_date: string | null; premiere_heure_debut: string | null; premiere_heure_fin: string | null; nb_seances: number;
+        }[];
       };
       mark_document_signed_offline: {
         Args: { p_document_id: string; p_signer_name: string; p_signed_on: string };

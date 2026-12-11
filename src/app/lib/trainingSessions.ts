@@ -240,14 +240,27 @@ export async function listMyAttendanceSlots(): Promise<MyAttendanceSlot[]> {
   }));
 }
 
-// Formation à venir ou en cours de l'apprenant connecté (null : aucune).
-export type MyNextTraining = { sessionId: string; intitule: string; dateDebut: string; dateFin: string };
+// Formation à venir ou en cours de l'apprenant connecté (null : aucune),
+// avec ses informations clés. companyId : aperçu formateur d'une entreprise.
+export type MyNextTraining = {
+  sessionId: string; intitule: string; dateDebut: string; dateFin: string;
+  dureeHeures: number | null; modalite: string | null; lieu: string; lienConnexion: string | null; formateur: string | null;
+  premiereSeance: { date: string; debut: string; fin: string } | null; nbSeances: number;
+};
 
-export async function getMyNextTraining(): Promise<MyNextTraining | null> {
-  const { data, error } = await supabase.rpc("my_next_training");
+export async function getMyNextTraining(companyId?: string): Promise<MyNextTraining | null> {
+  const { data, error } = await supabase.rpc("my_next_training", companyId ? { p_company_id: companyId } : {});
   if (error) throw error;
   const r = data?.[0];
-  return r ? { sessionId: r.session_id, intitule: r.intitule ?? "Formation", dateDebut: r.date_debut, dateFin: r.date_fin } : null;
+  if (!r) return null;
+  return {
+    sessionId: r.session_id, intitule: r.intitule ?? "Formation", dateDebut: r.date_debut, dateFin: r.date_fin,
+    dureeHeures: r.duree_heures == null ? null : Number(r.duree_heures), modalite: r.modalite, lieu: r.lieu ?? "",
+    lienConnexion: r.lien_connexion, formateur: r.formateur,
+    premiereSeance: r.premiere_date && r.premiere_heure_debut && r.premiere_heure_fin
+      ? { date: r.premiere_date, debut: hhmm(r.premiere_heure_debut), fin: hhmm(r.premiere_heure_fin) } : null,
+    nbSeances: r.nb_seances ?? 0,
+  };
 }
 
 export async function signMyAttendance(slotId: string): Promise<string> {

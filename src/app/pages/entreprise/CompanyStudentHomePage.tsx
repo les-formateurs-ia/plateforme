@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { ArrowRight, ClipboardList, FileText, Code2, Star, Upload, Eye, Award, Gamepad2, type LucideIcon } from "lucide-react";
+import { ArrowRight, ClipboardList, FileText, Code2, Star, Upload, Eye, Award, Gamepad2, Lock, type LucideIcon } from "lucide-react";
 import { useTh } from "@/app/theme/theme";
 import { useAuth } from "@/app/state/auth-context";
 import { SectionRow, SectionHeader, useSectionParam, sectionMorphName, type Hue, type TileBadge } from "@/app/components/entreprise/SectionTiles";
@@ -21,7 +21,8 @@ import { MyTrainingDocuments } from "@/app/components/entreprise/MyTrainingDocum
 import { listMyCompanyUploads, uploadCompanyStudentFile, type CompanyStudentUploadRow } from "@/app/lib/entreprise/companyStudentUploads";
 import { StudentGames, LiveGameBanner, useCompanyGameSessions, gamePlayPath } from "@/app/components/entreprise/StudentGames";
 import { getMyNextTraining, type MyNextTraining } from "@/app/lib/trainingSessions";
-import { dateLongueFr } from "@/app/lib/documents/render";
+import { dateLongueFr, heureFr, heures, MODALITE_LABELS } from "@/app/lib/documents/render";
+import type { Modalite } from "@/app/lib/documents/types";
 
 interface CompanyStudentHomeProps {
   companyId: string;
@@ -79,8 +80,8 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
   const { live: liveGames } = useCompanyGameSessions(companyId);
   // Avant le premier jour de sa formation, le collaborateur n'a que le test
   // de positionnement à faire : le reste apparaît grisé, et ne s'ouvre pas.
-  // (Aperçu formateur : tout reste visible.)
-  const beforeStart = !preview && !!training && training.dateDebut > parisToday();
+  // (Aperçu formateur : même vue, d'après la prochaine formation de l'entreprise.)
+  const beforeStart = !!training && training.dateDebut > parisToday();
   const section = beforeStart && requested !== "positioning" ? null : requested;
 
   const load = async () => {
@@ -96,7 +97,7 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
         listCompanyFileCategories(companyId),
         preview ? Promise.resolve([]) : listMyCompanyUploads(companyId, studentId),
         // Sans la migration 20261211120000, l'espace reste complet.
-        preview ? Promise.resolve(null) : getMyNextTraining().catch((err) => { console.error(err); return null; }),
+        getMyNextTraining(preview ? companyId : undefined).catch((err) => { console.error(err); return null; }),
       ]);
       setTraining(next);
       setCompanyName(company?.name ?? null);
@@ -236,73 +237,96 @@ export function CompanyStudentHome({ companyId, studentId, preview = false }: Co
     { n: "03", title: "Après", desc: "Valide tes acquis et donne ton avis.", ids: ["validation", "satisfaction"] },
   ];
 
+  // Avant le premier jour : une seule colonne, centrée sur l'actuel — le
+  // décompte et les informations clés, le test de positionnement à faire,
+  // puis la suite (pendant, après) grisée.
   if (beforeStart && training) {
     const days = daysUntil(training.dateDebut);
     const pending = positioning.filter((t) => !t.done).length;
     const posMeta = SECTION_META.positioning;
+    const seance = training.premiereSeance;
+    const modalite = training.modalite && training.modalite in MODALITE_LABELS ? MODALITE_LABELS[training.modalite as Modalite] : null;
+    const infos: [string, string][] = [
+      ["Dates", training.dateDebut === training.dateFin ? dateLongueFr(training.dateDebut) : `Du ${dateLongueFr(training.dateDebut)} au ${dateLongueFr(training.dateFin)}`],
+      ...(seance ? [["Première séance", `${dateLongueFr(seance.date)}, de ${heureFr(seance.debut)} à ${heureFr(seance.fin)}`] as [string, string]] : []),
+      ...(training.dureeHeures ? [["Durée", `${heures(training.dureeHeures)}${training.nbSeances > 1 ? ` · ${training.nbSeances} séances` : ""}`] as [string, string]] : []),
+      ...(training.lienConnexion || training.modalite === "distanciel_synchrone" ? [["Lieu", "En classe virtuelle (lien dans ta convocation)"] as [string, string]]
+        : training.lieu ? [["Lieu", training.lieu]] as [string, string][] : modalite ? [["Modalité", modalite]] as [string, string][] : []),
+      ...(training.formateur ? [["Formateur", training.formateur] as [string, string]] : []),
+    ];
+    const LATER = PHASES.slice(1);
     return (
-      <div data-morph-scope="" className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-10">
-        {liveGames.map((g) => <LiveGameBanner key={g.id} session={g} preview={preview} onJoin={() => navigate(gamePlayPath(g.id))} />)}
+      <div data-morph-scope="" className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <div className="max-w-4xl mx-auto space-y-10">
+          {previewBanner}
+          {liveGames.map((g) => <LiveGameBanner key={g.id} session={g} preview={preview} onJoin={() => navigate(gamePlayPath(g.id))} />)}
 
-        <section className="relative overflow-hidden rounded-[10px] bg-black text-white fade-up" style={{ border: th.isDark ? `1px solid ${th.sep}` : undefined }}>
-          <NeuralField dark density={3.6} band={0.9} />
-          <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(90deg,rgba(0,0,0,0.9) 0%,rgba(0,0,0,0.6) 45%,rgba(0,0,0,0.05) 80%)" }} />
-          <div className="relative grid gap-8 p-6 sm:p-9 lg:p-11 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-            <div className="max-w-2xl">
-              <p className="eyebrow text-white/60">Espace entreprise{companyName ? ` · ${companyName}` : ""}</p>
-              <h1 className="mt-4 text-[2rem] sm:text-[2.7rem] font-extrabold leading-[1.02] tracking-[-0.035em]">{loading ? "Chargement…" : `Bonjour ${firstName}`}</h1>
-              <p className="mt-4 text-base text-white/65 leading-relaxed">
-                Ta formation <span className="text-white/90 font-semibold">{training.intitule}</span> commence le {dateLongueFr(training.dateDebut)}.{" "}
-                {loading ? "" : !positioning.length ? "Ton formateur publiera bientôt ton test de positionnement."
-                  : pending ? "D'ici là, une seule chose à faire : ton test de positionnement." : "Ton test de positionnement est fait : tout est prêt, à bientôt !"}
+          {/* 1. Le décompte et la formation. */}
+          <section className="relative overflow-hidden rounded-[10px] bg-black text-white fade-up" style={{ border: th.isDark ? `1px solid ${th.sep}` : undefined }}>
+            <NeuralField dark density={3.6} band={0.9} />
+            <div aria-hidden className="absolute inset-0" style={{ background: "linear-gradient(90deg,rgba(0,0,0,0.92) 0%,rgba(0,0,0,0.7) 55%,rgba(0,0,0,0.2) 100%)" }} />
+            <div className="relative p-6 sm:p-9 lg:p-11">
+              <p className="eyebrow text-white/60">{preview ? "Aperçu de l'espace collaborateur" : `Bonjour ${firstName}`}{companyName ? ` · ${companyName}` : ""}</p>
+              <p className="mt-5 text-[3.4rem] sm:text-[4.6rem] leading-none font-extrabold tracking-[-0.04em] tabular-nums">
+                {days <= 1 ? "C'est demain !" : <>J-{days}</>}
               </p>
+              <p className="mt-2 text-base text-white/65">{days <= 1 ? "Ta formation commence demain." : `Plus que ${days} jours avant le début de ta formation.`}</p>
+              <h1 className="mt-7 text-[1.6rem] sm:text-[2.1rem] font-extrabold leading-[1.08] tracking-[-0.03em]">{training.intitule}</h1>
+              <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+                {infos.map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-[11px] font-bold uppercase tracking-widest text-white/45">{k}</dt>
+                    <dd className="mt-1 text-[15px] font-semibold text-white/90 first-letter:uppercase">{v}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            <div className="lg:text-right">
-              <p className="text-[3.2rem] sm:text-[4rem] leading-none font-extrabold tracking-[-0.04em] tabular-nums">J-{days}</p>
-              <p className="mt-2 text-sm text-white/60">avant le premier jour</p>
-            </div>
-          </div>
-        </section>
+          </section>
 
-        {loading ? <Loading /> : (
-          <>
-            <section aria-labelledby="before-title" className="space-y-4">
-              <SectionHead id="before-title" eyebrow="01 · Avant la formation" title="Ton test de positionnement" />
+          {/* 2. La seule chose à faire maintenant. */}
+          <section aria-labelledby="before-title" className="space-y-4">
+            <SectionHead id="before-title" eyebrow="À faire maintenant"
+              title={loading ? "Ton test de positionnement" : !positioning.length ? "Ton test de positionnement arrive" : pending ? "Passe ton test de positionnement" : "Test de positionnement fait ✓"} />
+            <p className="text-base -mt-2" style={{ color: th.fg2 }}>
+              {!positioning.length ? "Ton formateur le publiera ici avant le premier jour."
+                : pending ? "Quelques minutes suffisent. Il permet à ton formateur d'adapter la formation à ton niveau : ce n'est pas une note."
+                : "Merci ! Tout est prêt pour le premier jour. À très vite."}
+            </p>
+            {loading ? <Loading /> : (
               <HueProvider hue={posMeta.hue}>
                 <FeaturedQuizzes tests={positioning} Icon={posMeta.Icon} kindLabel="Test de positionnement" onStart={(id) => navigate(`/entreprise/positioning/${id}`)}
-                  intro="Avant de commencer la formation, fais le point sur ton niveau. Réponds sincèrement : ce test sert à adapter la formation, pas à te noter."
+                  intro="Réponds sincèrement : ce test sert à adapter la formation, pas à te noter."
                   emptyHint="Ton formateur publiera ici ton test de positionnement." />
               </HueProvider>
-            </section>
+            )}
+          </section>
 
-            {/* La suite, grisée jusqu'au premier jour. */}
-            <section aria-labelledby="later-title" aria-disabled="true">
-              <SectionHead id="later-title" eyebrow="La suite" title={`Disponible à partir du ${dateLongueFr(training.dateDebut)}`} />
-              <ol className="grid gap-8 lg:gap-6 lg:grid-cols-2 opacity-50 grayscale pointer-events-none select-none">
-                {PHASES.slice(1).map((phase, pi) => (
-                  <li key={phase.n}>
-                    <div className="flex items-center gap-3 pb-4 mb-4" style={{ borderBottom: `1px solid ${th.sep}` }}>
-                      <span className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black tabular-nums" style={{ background: th.navA, color: th.fg3 }}>{phase.n}</span>
-                      <span>
-                        <span className="block text-lg font-black leading-tight" style={{ color: th.fg }}>{phase.title}</span>
-                        <span className="block text-sm" style={{ color: th.fg2 }}>{phase.desc}</span>
-                      </span>
-                    </div>
-                    <div className="space-y-2.5">
-                      {phase.ids.map((id, i) => {
-                        const meta = SECTION_META[id];
-                        return <SectionRow key={id} index={pi * 4 + i} label={meta.label} desc={meta.desc} Icon={meta.Icon} hue={meta.hue}
-                          badge={{ label: phase.n === "02" ? "Pendant la formation" : "En fin de formation", tone: "muted" }} disabled onClick={() => {}} />;
-                      })}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          </>
-        )}
+          {/* 3. La suite, grisée jusqu'au premier jour. */}
+          <section aria-labelledby="later-title" aria-disabled="true" className="space-y-6">
+            <SectionHead id="later-title" eyebrow="Ensuite" title={`Disponible à partir du ${dateLongueFr(training.dateDebut)}`} />
+            {LATER.map((phase, pi) => (
+              <div key={phase.n} className="opacity-50 grayscale pointer-events-none select-none">
+                <div className="flex items-center gap-3 pb-3 mb-3" style={{ borderBottom: `1px solid ${th.sep}` }}>
+                  <span className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-black" style={{ background: th.navA, color: th.fg3 }}>
+                    <Lock className="w-4 h-4" />
+                  </span>
+                  <span>
+                    <span className="block text-lg font-black leading-tight" style={{ color: th.fg }}>{phase.title} la formation</span>
+                    <span className="block text-sm" style={{ color: th.fg2 }}>{phase.desc}</span>
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {phase.ids.map((id, i) => {
+                    const meta = SECTION_META[id];
+                    return <SectionRow key={id} index={pi * 4 + i} label={meta.label} desc={meta.desc} Icon={meta.Icon} hue={meta.hue} disabled onClick={() => {}} />;
+                  })}
+                </div>
+              </div>
+            ))}
+          </section>
 
-        <MyTrainingDocuments />
+          {!preview && <MyTrainingDocuments />}
+        </div>
       </div>
     );
   }
