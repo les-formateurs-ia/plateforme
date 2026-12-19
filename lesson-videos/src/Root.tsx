@@ -12,12 +12,16 @@ import { DURATION_S as DURATION_L5 } from "./lesson5/timeline";
 import { Lesson6 } from "./lesson6/Lesson6";
 import { DURATION_S as DURATION_L6 } from "./lesson6/timeline";
 import { FPS, H, W } from "./theme";
+import { MuseReel, RH, RW } from "./muse/MuseReel";
+import { museDuration } from "./muse/clips";
 import { lessonDuration } from "./rs6776/LessonVideo";
 import { RS6776_VIDEOS } from "./rs6776/videos";
 
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+      {/* Réel vertical : extraits officiels de Muse Video 2 (Meta). */}
+      <Composition id="Reel-Muse-Video-2" component={MuseReel} durationInFrames={Math.ceil(museDuration() * FPS)} fps={FPS} width={RW} height={RH} />
       {/* Durée identique à la source (370,33 s) pour y reposer avatar + voix. */}
       <Composition
         id="Lecon1-IA-generative"
